@@ -3,6 +3,7 @@ import cors from 'cors';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import {
@@ -21,15 +22,33 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 
-const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads');
-const OUTPUT_DIR = path.join(ROOT_DIR, 'output');
-const MODELS_DIR = path.join(ROOT_DIR, 'models');
-const PROJECTS_DIR = path.join(ROOT_DIR, 'projects');
-const WHISPER_MODEL = path.join(MODELS_DIR, 'ggml-base.bin');
+function getUserDataDir() {
+  if (process.env.STUDIOCUT_DATA_DIR) {
+    return path.resolve(process.env.STUDIOCUT_DATA_DIR);
+  }
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    return path.join(localAppData, 'StudioCut');
+  }
+  return path.join(os.homedir(), '.local', 'share', 'StudioCut');
+}
 
-[UPLOADS_DIR, OUTPUT_DIR, MODELS_DIR, PROJECTS_DIR].forEach(dir => {
+const USER_DATA_DIR = getUserDataDir();
+const UPLOADS_DIR = path.join(USER_DATA_DIR, 'uploads');
+const OUTPUT_DIR = path.join(USER_DATA_DIR, 'output');
+const MODELS_DIR = path.join(USER_DATA_DIR, 'models');
+const PROJECTS_DIR = path.join(USER_DATA_DIR, 'projects');
+
+const LEGACY_WHISPER_MODEL = path.join(ROOT_DIR, 'models', 'ggml-base.bin');
+const APPDATA_WHISPER_MODEL = path.join(MODELS_DIR, 'ggml-base.bin');
+const WHISPER_MODEL = fs.existsSync(APPDATA_WHISPER_MODEL)
+  ? APPDATA_WHISPER_MODEL
+  : (fs.existsSync(LEGACY_WHISPER_MODEL) ? LEGACY_WHISPER_MODEL : APPDATA_WHISPER_MODEL);
+
+[USER_DATA_DIR, UPLOADS_DIR, OUTPUT_DIR, MODELS_DIR, PROJECTS_DIR].forEach(dir => {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 });
+console.log(`[StudioCut] Diretório de dados do usuário: ${USER_DATA_DIR}`);
 
 const app = express();
 const PORT = 4000;

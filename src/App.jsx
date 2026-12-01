@@ -90,10 +90,23 @@ export default function App() {
   const [verticalAspect, setVerticalAspect] = useState(false);
   const [transitions, setTransitions] = useState({ fadeIn: 0, fadeOut: 0 });
   const [subtitles, setSubtitles] = useState([]);
+  const [selectedSubtitleId, setSelectedSubtitleId] = useState(null);
   const [subtitleStyle, setSubtitleStyle] = useState({
     color: '#FACC15',
-    fontSize: 22,
-    bold: true
+    primaryColor: '&H0015CCFA',
+    fontFamily: 'Montserrat',
+    fontSize: 24,
+    bold: true,
+    uppercase: true,
+    outlineColor: '#000000',
+    outlineWidth: 3,
+    bgColor: 'none',
+    bgOpacity: 75,
+    posX: 0,
+    posY: 82,
+    animIn: 'pop',
+    animOut: 'fade',
+    animDuration: 0.25
   });
   const [silences, setSilences] = useState([]);
 
@@ -1303,6 +1316,8 @@ export default function App() {
               <SubtitlesPanel
                 subtitles={subtitles}
                 setSubtitles={setSubtitles}
+                selectedSubtitleId={selectedSubtitleId}
+                setSelectedSubtitleId={setSelectedSubtitleId}
                 subtitleStyle={subtitleStyle}
                 setSubtitleStyle={setSubtitleStyle}
                 videoPath={videoPath}
@@ -1340,6 +1355,9 @@ export default function App() {
         tracks={tracks}
         setTracks={setTracks}
         subtitles={subtitles}
+        setSubtitles={setSubtitles}
+        selectedSubtitleId={selectedSubtitleId}
+        setSelectedSubtitleId={setSelectedSubtitleId}
         silences={silences}
         videoRef={videoRef}
         audioTrack={audioTrack}

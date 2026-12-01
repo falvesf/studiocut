@@ -2,37 +2,43 @@ import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 
-const FFMPEG_BIN = 'C:\\Users\\falve\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-9.0.2-full_build\\bin\\ffmpeg.exe';
-const FFPROBE_BIN = 'C:\\Users\\falve\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-9.0.2-full_build\\bin\\ffprobe.exe';
-
-export function getFFmpegPath() {
+function findBinaryPath(exeName, fallbackCmd) {
+  const localAppData = process.env.LOCALAPPDATA || '';
   const candidates = [
-    FFMPEG_BIN,
-    path.join(process.cwd(), 'bin', 'ffmpeg.exe'),
-    path.join(process.cwd(), 'ffmpeg.exe'),
-    'ffmpeg'
-  ];
+    path.join(process.cwd(), 'bin', exeName),
+    path.join(process.cwd(), exeName),
+    localAppData ? path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exeName) : '',
+  ].filter(Boolean);
+
+  if (localAppData) {
+    const wingetPkgDir = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages');
+    try {
+      if (fs.existsSync(wingetPkgDir)) {
+        for (const pkg of fs.readdirSync(wingetPkgDir)) {
+          if (!pkg.startsWith('Gyan.FFmpeg')) continue;
+          const pkgPath = path.join(wingetPkgDir, pkg);
+          for (const sub of fs.readdirSync(pkgPath)) {
+            candidates.push(path.join(pkgPath, sub, 'bin', exeName));
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
   for (const c of candidates) {
-    if (c === 'ffmpeg' || (fs.existsSync(c) && fs.statSync(c).size > 1000)) {
+    if (fs.existsSync(c) && fs.statSync(c).size > 1000) {
       return c;
     }
   }
-  return 'ffmpeg';
+  return fallbackCmd;
+}
+
+export function getFFmpegPath() {
+  return findBinaryPath('ffmpeg.exe', 'ffmpeg');
 }
 
 export function getFFprobePath() {
-  const candidates = [
-    FFPROBE_BIN,
-    path.join(process.cwd(), 'bin', 'ffprobe.exe'),
-    path.join(process.cwd(), 'ffprobe.exe'),
-    'ffprobe'
-  ];
-  for (const c of candidates) {
-    if (c === 'ffprobe' || (fs.existsSync(c) && fs.statSync(c).size > 1000)) {
-      return c;
-    }
-  }
-  return 'ffprobe';
+  return findBinaryPath('ffprobe.exe', 'ffprobe');
 }
 
 let cachedHwInfo = null;
@@ -135,6 +141,10 @@ export function probeMedia(filePath) {
 
     ffprobe.stdout.on('data', data => { stdout += data.toString(); });
     ffprobe.stderr.on('data', data => { stderr += data.toString(); });
+
+    ffprobe.on('error', err => {
+      reject(new Error(`ffprobe não encontrado ou falhou ao iniciar: ${err.message}`));
+    });
 
     ffprobe.on('close', code => {
       if (code !== 0) {
@@ -434,19 +444,41 @@ export function generateSrtContent(subtitles) {
   }).join('\n');
 }
 
+function hexToAssColor(hex, alphaHex = '00') {
+  if (!hex || typeof hex !== 'string') return `&H${alphaHex}FFFFFF`;
+  const clean = hex.replace('#', '').trim();
+  if (clean.length !== 6) return `&H${alphaHex}FFFFFF`;
+  const r = clean.slice(0, 2);
+  const g = clean.slice(2, 4);
+  const b = clean.slice(4, 6);
+  return `&H${alphaHex}${b}${g}${r}`.toUpperCase();
+}
+
 export function generateAssContent(subtitles, style = {}) {
-  const primaryColor = style.primaryColor || '&H0000FFFF';
-  const outlineColor = style.outlineColor || '&H00000000';
-  const fontSize = style.fontSize || 22;
-  const bold = style.bold ? -1 : 0;
-  const outline = style.outlineWidth || 3;
-  const shadow = style.shadow || 1;
+  const primaryColor = style.primaryColor || hexToAssColor(style.color || '#FACC15');
+  const hasBg = style.bgColor && style.bgColor !== 'none';
+  const outlineColor = hasBg
+    ? hexToAssColor(style.bgColor, '15')
+    : hexToAssColor(style.outlineColor || '#000000');
+  const backColor = hasBg ? hexToAssColor(style.bgColor, '15') : '&H80000000';
+  const fontFamily = style.fontFamily || 'Montserrat';
+  const fontSize = style.fontSize || 24;
+  const bold = (style.bold ?? true) ? -1 : 0;
+  const borderStyle = hasBg ? 3 : 1;
+  const outline = hasBg ? 8 : (style.outlineWidth ?? 3);
+  const shadow = style.shadow ?? 1;
+  const posX = Math.round(960 + ((style.posX ?? 0) / 100) * 1920);
+  const posY = Math.round(((style.posY ?? 82) / 100) * 1080);
+  const animIn = style.animIn || 'pop';
+  const animOut = style.animOut || 'fade';
+  const animSec = Number(style.animDuration ?? 0.25);
 
   const formatAssTime = (sec) => {
-    const h = Math.floor(sec / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    const s = Math.floor(sec % 60);
-    const cs = Math.floor((sec % 1) * 100);
+    const safe = Math.max(0, Number(sec) || 0);
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    const s = Math.floor(safe % 60);
+    const cs = Math.floor((safe % 1) * 100);
     return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
   };
 
@@ -458,15 +490,47 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: CapCutStyle,Montserrat,${fontSize * 2.2},${primaryColor},&H000000FF,${outlineColor},&H80000000,${bold},0,0,0,100,100,0,0,1,${outline * 2},${shadow * 2},2,50,50,70,1
+Style: CapCutStyle,${fontFamily},${fontSize * 2.2},${primaryColor},&H000000FF,${outlineColor},${backColor},${bold},0,0,0,100,100,0,0,${borderStyle},${outline * 2},${shadow * 2},5,50,50,50,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
 
   const events = subtitles.map(sub => {
-    const cleanText = sub.text.replace(/\r?\n/g, '\\N');
-    return `Dialogue: 0,${formatAssTime(sub.start)},${formatAssTime(sub.end)},CapCutStyle,,0,0,0,,${cleanText}`;
+    const rawText = (style.uppercase ?? true) ? (sub.text || '').toUpperCase() : (sub.text || '');
+    const cleanText = rawText.replace(/\r?\n/g, '\\N');
+    const durMs = Math.max(100, Math.round(((sub.end || 0) - (sub.start || 0)) * 1000));
+    const halfMs = Math.floor(durMs / 2);
+    const inMs = animIn === 'none' ? 0 : Math.min(halfMs, Math.round(animSec * 1000));
+    const outMs = animOut === 'none' ? 0 : Math.min(halfMs, Math.round(animSec * 1000));
+
+    let tags = '';
+    if (animIn.startsWith('slide-') && inMs > 0) {
+      let sx = posX;
+      let sy = posY;
+      if (animIn === 'slide-up') sy += 90;
+      else if (animIn === 'slide-down') sy -= 90;
+      else if (animIn === 'slide-left') sx += 140;
+      else if (animIn === 'slide-right') sx -= 140;
+      tags += `\\move(${sx},${sy},${posX},${posY},0,${inMs})`;
+    } else {
+      tags += `\\pos(${posX},${posY})`;
+    }
+
+    if (animIn === 'pop' && inMs > 0) {
+      tags += `\\fscx45\\fscy45\\t(0,${inMs},\\fscx100\\fscy100)`;
+    }
+    if (animOut === 'pop' && outMs > 0) {
+      tags += `\\t(${durMs - outMs},${durMs},\\fscx50\\fscy50)`;
+    }
+
+    const fadIn = animIn === 'none' ? 0 : inMs;
+    const fadOut = animOut === 'none' ? 0 : outMs;
+    if (fadIn > 0 || fadOut > 0) {
+      tags += `\\fad(${fadIn},${fadOut})`;
+    }
+
+    return `Dialogue: 0,${formatAssTime(sub.start)},${formatAssTime(sub.end)},CapCutStyle,,0,0,0,,{${tags}}${cleanText}`;
   }).join('\n');
 
   return header + events;

@@ -25,7 +25,8 @@ import {
   Redo2,
   ZoomIn,
   ZoomOut,
-  Maximize2
+  Maximize2,
+  Type
 } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
 import { TRANSITIONS_CATALOG } from '../utils/transitionsCatalog.js';
@@ -122,6 +123,9 @@ export default function Timeline({
   tracks = [{ id: 'track_1', name: 'Faixa 1', visible: true, muted: false, locked: false }],
   setTracks = () => {},
   subtitles = [],
+  setSubtitles = () => {},
+  selectedSubtitleId = null,
+  setSelectedSubtitleId = () => {},
   silences = [],
   videoRef,
   audioTrack = null,
@@ -435,6 +439,7 @@ export default function Timeline({
     e.stopPropagation();
 
     setSelectedAudioClipId(null);
+    setSelectedSubtitleId(null);
     setSelectedClipId(clip.id);
 
     const startX = e.clientX;
@@ -772,15 +777,17 @@ export default function Timeline({
     pushHistorySnapshot(updatedClips, tracks, selectedClip.id);
   };
 
-  // Delete selected audio clip with confirmation
-  const handleDeleteSelectedAudio = async (audioId) => {
+  // Delete selected audio clip
+  const handleDeleteSelectedAudio = async (audioId, skipConfirm = false) => {
     if (!audioId) return;
     const targetAudio = audioClips.find(ac => ac.id === audioId);
     if (!targetAudio) return;
-    const confirmed = await showConfirm(
-      `Deseja realmente excluir o trecho de áudio "${targetAudio.name || 'Áudio'}"?`
-    );
-    if (!confirmed) return;
+    if (!skipConfirm) {
+      const confirmed = await showConfirm(
+        `Deseja realmente excluir o trecho de áudio "${targetAudio.name || 'Áudio'}"?`
+      );
+      if (!confirmed) return;
+    }
     setAudioClips(prev => {
       const next = prev.filter(item => item.id !== audioId);
       if (next.length === 0) setAudioTrack(null);
@@ -789,49 +796,162 @@ export default function Timeline({
     });
   };
 
-  // Delete active selection (audio clip or video clip) with confirmation
-  const handleDeleteActiveSelection = async () => {
+  // Delete selected subtitle/text block
+  const handleDeleteSelectedSubtitle = async (subId, skipConfirm = false) => {
+    if (!subId) return;
+    const targetSub = subtitles.find(s => s.id === subId);
+    if (!targetSub) return;
+    if (!skipConfirm) {
+      const confirmed = await showConfirm(
+        `Deseja realmente excluir o texto "${targetSub.text || 'Legenda'}"?`
+      );
+      if (!confirmed) return;
+    }
+    setSubtitles(prev => {
+      const next = prev.filter(s => s.id !== subId);
+      if (selectedSubtitleId === subId) setSelectedSubtitleId(next[0]?.id || null);
+      return next;
+    });
+  };
+
+  // Add a text/subtitle block at the current playhead
+  const handleAddTextAtCursor = () => {
+    const start = Math.max(0, Number(currentTime) || 0);
+    const newSub = {
+      id: Date.now(),
+      start,
+      end: start + 2.5,
+      text: 'Novo Texto'
+    };
+    setSubtitles(prev => [...prev, newSub].sort((a, b) => a.start - b.start));
+    setSelectedClipId(null);
+    setSelectedAudioClipId(null);
+    setSelectedSubtitleId(newSub.id);
+    setActiveTab('subtitles');
+  };
+
+  // Drag & Trim handlers for Subtitle/Text blocks
+  const handleSubtitleDragStart = (e, sub) => {
+    if (e.button !== 0 || isDraggingTrim.current) return;
+    e.stopPropagation();
+
+    setSelectedClipId(null);
+    setSelectedAudioClipId(null);
+    setSelectedSubtitleId(sub.id);
+
+    const startX = e.clientX;
+    const origStart = sub.start || 0;
+    const subDur = Math.max(0.2, (sub.end || 0) - origStart);
+    const contentEl = timelineContentRef.current || trackAreaRef.current;
+    const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
+    const pxPerSec = rect.width / timelineViewDuration;
+
+    const onPointerMove = (moveEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      const newStart = Math.max(0, origStart + deltaX / pxPerSec);
+      const snappedStart = Math.round(newStart * 20) / 20;
+      setSubtitles(prev =>
+        prev.map(s => s.id === sub.id ? { ...s, start: snappedStart, end: snappedStart + subDur } : s)
+      );
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  };
+
+  const handleSubtitleTrimStart = (e, sub, edge) => {
+    e.stopPropagation();
+    e.preventDefault();
+    isDraggingTrim.current = { subId: sub.id, edge };
+    setSelectedClipId(null);
+    setSelectedAudioClipId(null);
+    setSelectedSubtitleId(sub.id);
+
+    const startX = e.clientX;
+    const origStart = sub.start || 0;
+    const origEnd = sub.end || origStart + 2.5;
+    const contentEl = timelineContentRef.current || trackAreaRef.current;
+    const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
+    const pxPerSec = rect.width / timelineViewDuration;
+
+    const onPointerMove = (moveEvent) => {
+      const deltaTime = (moveEvent.clientX - startX) / pxPerSec;
+      setSubtitles(prev =>
+        prev.map(s => {
+          if (s.id !== sub.id) return s;
+          if (edge === 'left') {
+            const nextStart = Math.max(0, Math.min(origEnd - 0.2, origStart + deltaTime));
+            return { ...s, start: Math.round(nextStart * 20) / 20 };
+          } else {
+            const nextEnd = Math.max(origStart + 0.2, origEnd + deltaTime);
+            return { ...s, end: Math.round(nextEnd * 20) / 20 };
+          }
+        })
+      );
+    };
+
+    const onPointerUp = () => {
+      isDraggingTrim.current = null;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  };
+
+  // Delete active selection (subtitle, audio clip or video/logo clip)
+  const handleDeleteActiveSelection = async (skipConfirm = false) => {
+    if (selectedSubtitleId) {
+      await handleDeleteSelectedSubtitle(selectedSubtitleId, skipConfirm);
+      return;
+    }
     if (selectedAudioClipId) {
-      await handleDeleteSelectedAudio(selectedAudioClipId);
+      await handleDeleteSelectedAudio(selectedAudioClipId, skipConfirm);
       return;
     }
     if (!selectedClipId) return;
-    if (clips.length <= 1) {
-      showAlert('Você precisa manter pelo menos 1 trecho no projeto.');
-      return;
-    }
     const targetClip = clips.find(c => c.id === selectedClipId);
-    const confirmed = await showConfirm(
-      `Deseja realmente excluir o trecho de vídeo "${targetClip?.videoName || 'Trecho'}"?`
-    );
-    if (!confirmed) return;
+    if (!targetClip) return;
+    if (!skipConfirm) {
+      const confirmed = await showConfirm(
+        `Deseja realmente excluir o trecho "${targetClip?.videoName || 'Trecho'}"?`
+      );
+      if (!confirmed) return;
+    }
     const newClips = clips.filter(c => c.id !== selectedClipId);
+    const nextSelectedId = newClips[0]?.id || null;
     setClips(newClips);
-    setSelectedClipId(newClips[0].id);
-    pushHistorySnapshot(newClips, tracks, newClips[0].id);
+    setSelectedClipId(nextSelectedId);
+    pushHistorySnapshot(newClips, tracks, nextSelectedId);
   };
 
   // Delete selected clip
-  const handleDeleteClip = async (idToDelete) => {
+  const handleDeleteClip = async (idToDelete, skipConfirm = false) => {
     if (selectedAudioClipId && !idToDelete) {
-      await handleDeleteSelectedAudio(selectedAudioClipId);
-      return;
-    }
-    if (clips.length <= 1) {
-      showAlert('Você precisa manter pelo menos 1 trecho no projeto.');
+      await handleDeleteSelectedAudio(selectedAudioClipId, skipConfirm);
       return;
     }
     const targetClip = clips.find(c => c.id === idToDelete);
-    const confirmed = await showConfirm(
-      `Deseja realmente excluir o trecho de vídeo "${targetClip?.videoName || 'Trecho'}"?`
-    );
-    if (!confirmed) return;
+    if (!targetClip) return;
+    if (!skipConfirm) {
+      const confirmed = await showConfirm(
+        `Deseja realmente excluir o trecho "${targetClip?.videoName || 'Trecho'}"?`
+      );
+      if (!confirmed) return;
+    }
     const newClips = clips.filter(c => c.id !== idToDelete);
+    const nextSelectedId = selectedClipId === idToDelete ? (newClips[0]?.id || null) : selectedClipId;
     setClips(newClips);
     if (selectedClipId === idToDelete) {
-      setSelectedClipId(newClips[0].id);
+      setSelectedClipId(nextSelectedId);
     }
-    pushHistorySnapshot(newClips, tracks, newClips[0].id);
+    pushHistorySnapshot(newClips, tracks, nextSelectedId);
   };
 
   // Reset to single full clip
@@ -957,15 +1077,15 @@ export default function Timeline({
         e.preventDefault();
         handleTrimRight();
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedAudioClipId || (selectedClipId && clips.length > 1)) {
+        if (selectedSubtitleId || selectedAudioClipId || selectedClipId) {
           e.preventDefault();
-          handleDeleteActiveSelection();
+          handleDeleteActiveSelection(true);
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentTime, clips, selectedClipId, selectedAudioClipId, audioClips, clipsWithTimeline]);
+  }, [currentTime, clips, selectedClipId, selectedAudioClipId, selectedSubtitleId, audioClips, subtitles, clipsWithTimeline]);
 
   // Auto-scroll timeline to follow needle during playback when zoomed in
   useEffect(() => {
@@ -1157,10 +1277,10 @@ export default function Timeline({
             </div>
           )}
 
-          {(selectedAudioClipId || (selectedClipId && clips.length > 1)) && (
+          {(selectedSubtitleId || selectedAudioClipId || selectedClipId) && (
             <button
               type="button"
-              onClick={handleDeleteActiveSelection}
+              onClick={() => handleDeleteActiveSelection(false)}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/40 font-semibold transition cursor-pointer ml-1"
               title="Excluir o trecho selecionado (Atalho: Delete)"
             >
@@ -1353,6 +1473,25 @@ export default function Timeline({
               </div>
             );
           })}
+
+          {/* Text / Subtitles Track Header */}
+          <div className="h-12 px-2 flex items-center justify-between border-t border-slate-800/80 bg-purple-950/20 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Type className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+              <span className="text-[10px] font-bold text-purple-200 truncate">Texto</span>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleAddTextAtCursor();
+              }}
+              className="p-1 rounded text-purple-300 hover:bg-purple-900/40 transition cursor-pointer"
+              title="Adicionar texto no cursor"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
 
           {/* Audio Track Headers (Multi-track CapCut style) */}
           {(audioTracks.length > 0 ? audioTracks : [{ id: 'atrack_1', name: 'Áudio 1', muted: false }]).map((aTrack, aIdx) => {
@@ -1674,6 +1813,69 @@ export default function Timeline({
             );
           })}
 
+          {/* Text / Subtitles Track Lane */}
+          <div className="h-12 relative px-1 py-1 flex items-center bg-purple-950/10 border-t border-slate-800/80 shrink-0">
+            {subtitles.length === 0 ? (
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleAddTextAtCursor();
+                }}
+                className="w-full h-full rounded border border-dashed border-purple-800/50 flex items-center justify-center text-[10px] text-purple-300/60 hover:text-purple-200 hover:border-purple-500/60 cursor-pointer transition"
+              >
+                + Texto / Legenda — Clique para adicionar no cursor
+              </div>
+            ) : (
+              subtitles.map((sub) => {
+                const sStart = Math.max(0, sub.start || 0);
+                const sDur = Math.max(0.2, (sub.end || sStart + 2) - sStart);
+                const leftPct = Math.max(0, Math.min(100, (sStart / timelineViewDuration) * 100));
+                const widthPct = Math.max(1.5, Math.min(100 - leftPct, (sDur / timelineViewDuration) * 100));
+                const isSelected = sub.id === selectedSubtitleId;
+
+                return (
+                  <div
+                    key={sub.id}
+                    onPointerDown={(e) => handleSubtitleDragStart(e, sub)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedClipId(null);
+                      setSelectedAudioClipId(null);
+                      setSelectedSubtitleId(sub.id);
+                      setActiveTab('subtitles');
+                    }}
+                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                    className={`absolute top-1 bottom-1 rounded-md overflow-hidden select-none cursor-grab active:cursor-grabbing group transition-shadow flex items-center ${
+                      isSelected
+                        ? 'bg-purple-900/90 border-2 border-purple-400 shadow-[0_0_12px_rgba(192,132,252,0.45)] z-10'
+                        : 'bg-gradient-to-r from-purple-900/75 to-indigo-900/75 border border-purple-500/50 hover:border-purple-400'
+                    }`}
+                    title={`${sub.text} (${sStart.toFixed(1)}s - ${(sStart + sDur).toFixed(1)}s)`}
+                  >
+                    {/* Left trim handle */}
+                    <div
+                      onPointerDown={(e) => handleSubtitleTrimStart(e, sub, 'left')}
+                      className="w-1.5 h-full bg-purple-300/30 hover:bg-purple-300 cursor-ew-resize shrink-0"
+                    />
+                    <div className="flex-1 px-1.5 flex items-center justify-between gap-1 min-w-0">
+                      <span className="text-[10px] font-bold text-purple-100 truncate">
+                        {sub.text || 'Texto'}
+                      </span>
+                      <span className="text-[9px] font-mono text-purple-200/80 shrink-0 hidden sm:inline">
+                        {sDur.toFixed(1)}s
+                      </span>
+                    </div>
+                    {/* Right trim handle */}
+                    <div
+                      onPointerDown={(e) => handleSubtitleTrimStart(e, sub, 'right')}
+                      className="w-1.5 h-full bg-purple-300/30 hover:bg-purple-300 cursor-ew-resize shrink-0"
+                    />
+                  </div>
+                );
+              })
+            )}
+          </div>
+
           {/* Audio Track Lanes (Multi-track CapCut style) */}
           {(audioTracks.length > 0 ? audioTracks : [{ id: 'atrack_1', name: 'Áudio 1', muted: false }]).map((aTrack, aIdx) => {
             const trackAudioClips = audioClips.length > 0
@@ -1727,6 +1929,7 @@ export default function Timeline({
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedClipId(null);
+                          setSelectedSubtitleId(null);
                           setSelectedAudioClipId(ac.id);
                           setActiveTab('audio');
                         }}

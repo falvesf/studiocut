@@ -7,13 +7,18 @@ import {
   Download,
   Palette,
   RefreshCw,
-  Clock
+  Clock,
+  Type,
+  Move,
+  Wand2
 } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
 
 export default function SubtitlesPanel({
   subtitles,
   setSubtitles,
+  selectedSubtitleId = null,
+  setSelectedSubtitleId = () => {},
   subtitleStyle,
   setSubtitleStyle,
   videoPath,
@@ -25,10 +30,32 @@ export default function SubtitlesPanel({
   const [isTranscribing, setIsTranscribing] = useState(false);
 
   const stylePresets = [
-    { name: 'CapCut Amarelo', color: '#FACC15', assColor: '&H0015CCFA', outline: '#000000' },
-    { name: 'Branco Clássico', color: '#FFFFFF', assColor: '&H00FFFFFF', outline: '#000000' },
-    { name: 'Verde Neon', color: '#4ADE80', assColor: '&H0080DE4A', outline: '#000000' },
-    { name: 'Ciano Vibrante', color: '#38BDF8', assColor: '&H00F8BD38', outline: '#000000' }
+    { name: 'CapCut Amarelo', color: '#FACC15', assColor: '&H0015CCFA', bgColor: 'none', outline: '#000000' },
+    { name: 'Branco Clássico', color: '#FFFFFF', assColor: '&H00FFFFFF', bgColor: 'none', outline: '#000000' },
+    { name: 'Tarja Preta', color: '#FFFFFF', assColor: '&H00FFFFFF', bgColor: '#000000', outline: '#000000' },
+    { name: 'Destaque Amarelo', color: '#000000', assColor: '&H00000000', bgColor: '#FACC15', outline: '#FACC15' },
+    { name: 'Verde Neon', color: '#4ADE80', assColor: '&H0080DE4A', bgColor: 'none', outline: '#000000' },
+    { name: 'Ciano Vibrante', color: '#38BDF8', assColor: '&H00F8BD38', bgColor: 'none', outline: '#000000' }
+  ];
+
+  const fontFamilies = ['Montserrat', 'Arial', 'Impact', 'Georgia', 'Courier New'];
+
+  const animInOptions = [
+    { id: 'none', label: 'Nenhuma' },
+    { id: 'fade', label: 'Fade In' },
+    { id: 'pop', label: 'Pop / Zoom' },
+    { id: 'slide-up', label: 'Slide Cima' },
+    { id: 'slide-down', label: 'Slide Baixo' },
+    { id: 'slide-left', label: 'Slide Esq.' },
+    { id: 'slide-right', label: 'Slide Dir.' }
+  ];
+
+  const animOutOptions = [
+    { id: 'none', label: 'Nenhuma' },
+    { id: 'fade', label: 'Fade Out' },
+    { id: 'pop', label: 'Pop / Zoom' },
+    { id: 'slide-up', label: 'Slide Cima' },
+    { id: 'slide-down', label: 'Slide Baixo' }
   ];
 
   const handleTranscribe = async () => {
@@ -59,9 +86,10 @@ export default function SubtitlesPanel({
       id: Date.now(),
       start: currentTime,
       end: currentTime + 2.5,
-      text: 'Nova Legenda...'
+      text: 'Novo Texto'
     };
     setSubtitles(prev => [...prev, newSub].sort((a, b) => a.start - b.start));
+    setSelectedSubtitleId(newSub.id);
   };
 
   const updateSubText = (id, newText) => {
@@ -158,14 +186,18 @@ export default function SubtitlesPanel({
         {/* Color presets */}
         <div className="grid grid-cols-2 gap-2">
           {stylePresets.map((sp) => {
-            const isSelected = (subtitleStyle.color || '#FACC15') === sp.color;
+            const isSelected =
+              (subtitleStyle.color || '#FACC15') === sp.color &&
+              (subtitleStyle.bgColor || 'none') === sp.bgColor;
             return (
               <button
                 key={sp.name}
                 onClick={() => setSubtitleStyle(prev => ({
                   ...prev,
                   color: sp.color,
-                  primaryColor: sp.assColor
+                  primaryColor: sp.assColor,
+                  bgColor: sp.bgColor,
+                  outlineColor: sp.outline
                 }))}
                 className={`flex items-center gap-2 p-2 rounded-lg border text-left transition cursor-pointer ${
                   isSelected
@@ -174,8 +206,11 @@ export default function SubtitlesPanel({
                 }`}
               >
                 <div
-                  className="w-3.5 h-3.5 rounded-full border border-black shadow"
-                  style={{ backgroundColor: sp.color }}
+                  className="w-3.5 h-3.5 rounded-full border border-black shadow shrink-0"
+                  style={{
+                    backgroundColor: sp.bgColor !== 'none' ? sp.bgColor : sp.color,
+                    outline: sp.bgColor !== 'none' ? `2px solid ${sp.color}` : 'none'
+                  }}
                 />
                 <span className="text-[11px] truncate">{sp.name}</span>
               </button>
@@ -183,21 +218,218 @@ export default function SubtitlesPanel({
           })}
         </div>
 
-        {/* Font size control */}
-        <div className="space-y-1 pt-1">
-          <div className="flex justify-between text-slate-400 text-[11px]">
-            <span>Tamanho da Fonte</span>
-            <span className="font-mono text-indigo-300 font-bold">{subtitleStyle.fontSize || 22}px</span>
+        {/* Font family & quick toggles */}
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          <div>
+            <label className="text-[10px] text-slate-400 block mb-1 flex items-center gap-1">
+              <Type className="w-3 h-3 text-purple-400" /> Fonte
+            </label>
+            <select
+              value={subtitleStyle.fontFamily || 'Montserrat'}
+              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, fontFamily: e.target.value }))}
+              className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
+            >
+              {fontFamilies.map(f => (
+                <option key={f} value={f}>{f}</option>
+              ))}
+            </select>
           </div>
-          <input
-            type="range"
-            min="16"
-            max="36"
-            step="1"
-            value={subtitleStyle.fontSize || 22}
-            onChange={(e) => setSubtitleStyle(prev => ({ ...prev, fontSize: parseInt(e.target.value) }))}
-            className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
-          />
+          <div className="flex items-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSubtitleStyle(prev => ({ ...prev, bold: !(prev.bold ?? true) }))}
+              className={`flex-1 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                (subtitleStyle.bold ?? true)
+                  ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-400'
+              }`}
+            >
+              Negrito
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubtitleStyle(prev => ({ ...prev, uppercase: !(prev.uppercase ?? true) }))}
+              className={`flex-1 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                (subtitleStyle.uppercase ?? true)
+                  ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-400'
+              }`}
+            >
+              AA
+            </button>
+          </div>
+        </div>
+
+        {/* Font size & Outline */}
+        <div className="grid grid-cols-2 gap-3 pt-1">
+          <div className="space-y-1">
+            <div className="flex justify-between text-slate-400 text-[10px]">
+              <span>Tamanho</span>
+              <span className="font-mono text-indigo-300 font-bold">{subtitleStyle.fontSize || 24}px</span>
+            </div>
+            <input
+              type="range"
+              min="16"
+              max="64"
+              step="1"
+              value={subtitleStyle.fontSize || 24}
+              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, fontSize: parseInt(e.target.value) }))}
+              className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+            />
+          </div>
+          <div className="space-y-1">
+            <div className="flex justify-between text-slate-400 text-[10px]">
+              <span>Borda</span>
+              <span className="font-mono text-indigo-300 font-bold">{subtitleStyle.outlineWidth ?? 3}px</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="6"
+              step="1"
+              value={subtitleStyle.outlineWidth ?? 3}
+              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, outlineWidth: parseInt(e.target.value) }))}
+              className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+            />
+          </div>
+        </div>
+
+        {/* Custom Color & Background Pill */}
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          <label className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300 cursor-pointer">
+            <span>Cor Texto</span>
+            <input
+              type="color"
+              value={subtitleStyle.color || '#FACC15'}
+              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, color: e.target.value, primaryColor: '' }))}
+              className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+            />
+          </label>
+          <div className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300">
+            <span>Fundo</span>
+            <select
+              value={subtitleStyle.bgColor || 'none'}
+              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, bgColor: e.target.value }))}
+              className="bg-slate-900 text-slate-200 px-1.5 py-0.5 rounded border border-slate-700 text-[10px]"
+            >
+              <option value="none">Sem fundo</option>
+              <option value="#000000">Preto</option>
+              <option value="#FACC15">Amarelo</option>
+              <option value="#EF4444">Vermelho</option>
+              <option value="#4F46E5">Roxo/Azul</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Position on Screen */}
+        <div className="pt-2 border-t border-slate-800/80 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
+              <Move className="w-3.5 h-3.5 text-cyan-400" />
+              Posição na Tela
+            </span>
+            <div className="flex items-center gap-1">
+              {[
+                { label: 'Topo', y: 15 },
+                { label: 'Centro', y: 50 },
+                { label: 'Rodapé', y: 82 }
+              ].map(p => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => setSubtitleStyle(prev => ({ ...prev, posX: 0, posY: p.y }))}
+                  className={`px-1.5 py-0.5 rounded text-[10px] border cursor-pointer ${
+                    (subtitleStyle.posY ?? 82) === p.y && (subtitleStyle.posX ?? 0) === 0
+                      ? 'bg-cyan-950/60 border-cyan-500 text-cyan-300 font-bold'
+                      : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <div className="flex justify-between text-slate-400 text-[10px]">
+                <span>Horizontal (X)</span>
+                <span className="font-mono text-cyan-300">{subtitleStyle.posX ?? 0}%</span>
+              </div>
+              <input
+                type="range"
+                min="-40"
+                max="40"
+                step="1"
+                value={subtitleStyle.posX ?? 0}
+                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, posX: parseInt(e.target.value) }))}
+                className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex justify-between text-slate-400 text-[10px]">
+                <span>Vertical (Y)</span>
+                <span className="font-mono text-cyan-300">{subtitleStyle.posY ?? 82}%</span>
+              </div>
+              <input
+                type="range"
+                min="10"
+                max="90"
+                step="1"
+                value={subtitleStyle.posY ?? 82}
+                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, posY: parseInt(e.target.value) }))}
+                className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Entry / Exit Animations */}
+        <div className="pt-2 border-t border-slate-800/80 space-y-2">
+          <span className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
+            <Wand2 className="w-3.5 h-3.5 text-purple-400" />
+            Animações de Entrada e Saída
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] text-slate-400 block mb-1">Entrada</label>
+              <select
+                value={subtitleStyle.animIn || 'pop'}
+                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, animIn: e.target.value }))}
+                className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
+              >
+                {animInOptions.map(opt => (
+                  <option key={opt.id} value={opt.id}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] text-slate-400 block mb-1">Saída</label>
+              <select
+                value={subtitleStyle.animOut || 'fade'}
+                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, animOut: e.target.value }))}
+                className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
+              >
+                {animOutOptions.map(opt => (
+                  <option key={opt.id} value={opt.id}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="flex justify-between text-slate-400 text-[10px]">
+              <span>Duração da Animação</span>
+              <span className="font-mono text-purple-300 font-bold">{(subtitleStyle.animDuration ?? 0.25).toFixed(2)}s</span>
+            </div>
+            <input
+              type="range"
+              min="0.1"
+              max="1.0"
+              step="0.05"
+              value={subtitleStyle.animDuration ?? 0.25}
+              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, animDuration: parseFloat(e.target.value) }))}
+              className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+            />
+          </div>
         </div>
       </div>
 
@@ -239,7 +471,12 @@ export default function SubtitlesPanel({
             {subtitles.map((sub) => (
               <div
                 key={sub.id}
-                className="p-2.5 bg-slate-900/90 rounded-lg border border-slate-800/90 space-y-1.5 focus-within:border-indigo-500/70"
+                onClick={() => setSelectedSubtitleId(sub.id)}
+                className={`p-2.5 rounded-lg border space-y-1.5 cursor-pointer transition ${
+                  selectedSubtitleId === sub.id
+                    ? 'bg-purple-950/30 border-purple-500/80'
+                    : 'bg-slate-900/90 border-slate-800/90 focus-within:border-indigo-500/70'
+                }`}
               >
                 <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
                   <div className="flex items-center gap-1">

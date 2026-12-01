@@ -219,9 +219,20 @@ export default function Player({
     s => currentTime >= s.start && currentTime <= s.end
   );
 
+  // Stop playback automatically if project becomes empty
+  useEffect(() => {
+    if (clips.length === 0 && audioClips.length === 0 && duration <= 0) {
+      setIsPlaying(false);
+    }
+  }, [clips.length, audioClips.length, duration]);
+
   // MASTER TIMELINE PLAYBACK ENGINE (Prevents any loop/stutter at clip junctions!)
   useEffect(() => {
     if (!isPlaying) return;
+    if (duration <= 0) {
+      setIsPlaying(false);
+      return;
+    }
 
     let animId;
     let lastTime = performance.now();
@@ -327,20 +338,22 @@ export default function Player({
 
   const togglePlay = (e) => {
     if (e) e.stopPropagation();
-    if (!videoRef?.current) return;
 
     if (isPlaying) {
       setIsPlaying(false);
-      videoRef.current.pause();
+      videoRef?.current?.pause();
       document.querySelectorAll('audio[data-track-audio="true"]').forEach(el => {
         try { el.pause(); } catch {}
       });
     } else {
+      if (duration <= 0 && clips.length === 0 && audioClips.length === 0) {
+        return;
+      }
       if (currentTime >= duration - 0.1 && duration > 0) {
         setCurrentTime(0);
       }
       setIsPlaying(true);
-      videoRef.current.play().catch(() => {});
+      videoRef?.current?.play().catch(() => {});
       document.querySelectorAll('audio[data-track-audio="true"]').forEach(el => {
         if (el.src) {
           try { el.play().catch(() => {}); } catch {}
@@ -387,7 +400,7 @@ export default function Player({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPlaying, clips, currentTime]);
+  }, [isPlaying, clips, audioClips, duration, currentTime]);
 
   const scaleRatio = (activeClip?.scale || 100) / 100;
   const transX = activeClip?.posX || 0;
@@ -792,23 +805,95 @@ export default function Player({
                 </div>
               ) : null}
 
-              {/* Subtitle Overlay Live Preview */}
-              {activeSub && (
-                <div className="absolute inset-x-4 bottom-8 flex justify-center pointer-events-none z-30">
+              {/* Subtitle Overlay Live Preview (CapCut-style + Animations) */}
+              {activeSub && (() => {
+                const dur = Math.max(0.1, (activeSub.end || 0) - (activeSub.start || 0));
+                const animDur = Math.max(0.05, Math.min(dur / 2, subtitleStyle.animDuration ?? 0.25));
+                const elapsed = Math.max(0, currentTime - (activeSub.start || 0));
+                const remaining = Math.max(0, (activeSub.end || 0) - currentTime);
+                const inP = Math.min(1, elapsed / animDur);
+                const outP = Math.min(1, remaining / animDur);
+                const animIn = subtitleStyle.animIn || 'pop';
+                const animOut = subtitleStyle.animOut || 'fade';
+
+                let opacity = 1;
+                let scale = 1;
+                let tx = 0;
+                let ty = 0;
+
+                if (inP < 1) {
+                  if (animIn === 'fade') {
+                    opacity *= inP;
+                  } else if (animIn === 'pop') {
+                    const ease = 1 - Math.pow(1 - inP, 3);
+                    scale *= 0.45 + 0.55 * ease + Math.sin(inP * Math.PI) * 0.08;
+                    opacity *= Math.min(1, inP * 2);
+                  } else if (animIn === 'slide-up') {
+                    ty += (1 - inP) * 28;
+                    opacity *= inP;
+                  } else if (animIn === 'slide-down') {
+                    ty -= (1 - inP) * 28;
+                    opacity *= inP;
+                  } else if (animIn === 'slide-left') {
+                    tx += (1 - inP) * 40;
+                    opacity *= inP;
+                  } else if (animIn === 'slide-right') {
+                    tx -= (1 - inP) * 40;
+                    opacity *= inP;
+                  }
+                }
+
+                if (outP < 1) {
+                  if (animOut === 'fade') {
+                    opacity *= outP;
+                  } else if (animOut === 'pop') {
+                    scale *= 0.5 + 0.5 * outP;
+                    opacity *= outP;
+                  } else if (animOut === 'slide-up') {
+                    ty -= (1 - outP) * 24;
+                    opacity *= outP;
+                  } else if (animOut === 'slide-down') {
+                    ty += (1 - outP) * 24;
+                    opacity *= outP;
+                  }
+                }
+
+                const outlineW = subtitleStyle.outlineWidth ?? 3;
+                const hasBg = subtitleStyle.bgColor && subtitleStyle.bgColor !== 'none';
+                const outlineCol = subtitleStyle.outlineColor || '#000000';
+                const textShadow = !hasBg && outlineW > 0
+                  ? `0 0 ${outlineW * 2}px ${outlineCol}, -${outlineW}px -${outlineW}px 0 ${outlineCol}, ${outlineW}px -${outlineW}px 0 ${outlineCol}, -${outlineW}px ${outlineW}px 0 ${outlineCol}, ${outlineW}px ${outlineW}px 0 ${outlineCol}`
+                  : 'none';
+
+                return (
                   <div
-                    className="text-center font-extrabold uppercase px-3 py-1 rounded"
+                    className="absolute pointer-events-none z-30 max-w-[90%]"
                     style={{
-                      color: subtitleStyle.color || '#FACC15',
-                      fontSize: `${subtitleStyle.fontSize || 22}px`,
-                      textShadow: '0 0 4px #000, 0 0 8px #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000',
-                      letterSpacing: '0.04em',
-                      lineHeight: '1.2'
+                      left: `${50 + (subtitleStyle.posX ?? 0)}%`,
+                      top: `${subtitleStyle.posY ?? 82}%`,
+                      transform: `translate(-50%, -50%) translate(${tx}px, ${ty}px) scale(${scale})`,
+                      opacity
                     }}
                   >
-                    {activeSub.text}
+                    <div
+                      className={`text-center px-3 py-1 rounded-lg ${
+                        (subtitleStyle.bold ?? true) ? 'font-extrabold' : 'font-medium'
+                      } ${(subtitleStyle.uppercase ?? true) ? 'uppercase' : ''}`}
+                      style={{
+                        fontFamily: subtitleStyle.fontFamily || 'Montserrat, sans-serif',
+                        color: subtitleStyle.color || '#FACC15',
+                        fontSize: `${subtitleStyle.fontSize || 24}px`,
+                        backgroundColor: hasBg ? subtitleStyle.bgColor : 'transparent',
+                        textShadow,
+                        letterSpacing: '0.04em',
+                        lineHeight: '1.2'
+                      }}
+                    >
+                      {activeSub.text}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Badges Overlay */}
               <div className="absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none z-20">
