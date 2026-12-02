@@ -162,11 +162,17 @@ function OverlayVideoLayer({
   trackMuted,
   zIndex,
   isSelected,
+  stageAspectRatio = 16 / 9,
   onPointerDown,
   onResizeStart
 }) {
   const elRef = useRef(null);
   const lastSeekRef = useRef(0);
+  const [mediaAspect, setMediaAspect] = useState(null);
+
+  useEffect(() => {
+    setMediaAspect(null);
+  }, [clip?.videoUrl]);
 
   useEffect(() => {
     const el = elRef.current;
@@ -266,52 +272,77 @@ function OverlayVideoLayer({
         </div>
       )}
       <div
-        onPointerDown={(e) => onPointerDown(e, clip, true)}
         style={{
           zIndex,
           opacity: animOpacity,
           transform: `translate(${transX + animTx}%, ${transY + animTy}%) scale(${scaleRatio * animScale})`
         }}
-        className={`absolute inset-0 flex items-center justify-center cursor-move select-none ${isSelected ? 'ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.35)]' : ''
-          }`}
+        className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
       >
-        {isImg ? (
-          <img
-            src={clip.videoUrl}
-            alt={clip.videoName || 'Imagem'}
-            style={frameStyle}
-            className="max-w-full max-h-full w-auto h-auto object-contain pointer-events-none"
-          />
-        ) : (
-          <video
-            ref={elRef}
-            src={clip.videoUrl}
-            playsInline
-            style={frameStyle}
-            className="max-w-full max-h-full w-auto h-auto object-contain pointer-events-none"
-          />
-        )}
-        {isSelected && (
-          <>
-            {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
-              const posCls =
-                corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
-                  corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                    corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
-                      corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
-                        corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                          '-bottom-1.5 -right-1.5 cursor-nwse-resize';
-              return (
-                <div
-                  key={corner}
-                  onPointerDown={(e) => onResizeStart(e, clip, corner)}
-                  className={`absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md z-30`}
-                  title="Arraste para redimensionar"
-                />
-              );
-            })}
-          </>
-        )}
+        <div
+          onPointerDown={(e) => onPointerDown(e, clip, true)}
+          style={{
+            ...(mediaAspect
+              ? {
+                  aspectRatio: `${mediaAspect}`,
+                  width: mediaAspect < stageAspectRatio ? 'auto' : '100%',
+                  height: mediaAspect < stageAspectRatio ? '100%' : 'auto',
+                  maxWidth: '100%',
+                  maxHeight: '100%'
+                }
+              : {
+                  width: '100%',
+                  height: '100%'
+                }),
+            ...frameStyle
+          }}
+          className={`relative flex items-center justify-center cursor-move pointer-events-auto box-border ${isSelected && !isPlaying ? 'ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.35)]' : ''
+            }`}
+        >
+          {isImg ? (
+            <img
+              src={clip.videoUrl}
+              alt={clip.videoName || 'Imagem'}
+              onLoad={(e) => {
+                const { naturalWidth, naturalHeight } = e.currentTarget;
+                if (naturalWidth && naturalHeight) setMediaAspect(naturalWidth / naturalHeight);
+              }}
+              className="w-full h-full object-contain pointer-events-none block"
+            />
+          ) : (
+            <video
+              ref={elRef}
+              src={clip.videoUrl}
+              playsInline
+              onLoadedMetadata={(e) => {
+                const { videoWidth, videoHeight } = e.currentTarget;
+                if (videoWidth && videoHeight) setMediaAspect(videoWidth / videoHeight);
+              }}
+              className="w-full h-full object-contain pointer-events-none block"
+            />
+          )}
+          {isSelected && !isPlaying && (
+            <>
+              {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
+                const posCls =
+                  corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
+                    corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                      corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
+                        corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                          corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                            '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                return (
+                  <div
+                    key={corner}
+                    onPointerDown={(e) => onResizeStart(e, clip, corner)}
+                    className={`absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md z-30`}
+                    title="Arraste para redimensionar"
+                  />
+                );
+              })}
+            </>
+          )}
+        </div>
       </div>
     </>
   );
@@ -350,6 +381,7 @@ export default function Player({
   const [isPlaying, setIsPlaying] = useState(false);
   const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
   const [transformHud, setTransformHud] = useState(null);
+  const [mediaAspectMap, setMediaAspectMap] = useState({});
   const containerRef = useRef(null);
   const videoStageRef = useRef(null);
   const prevClipIdRef = useRef(null);
@@ -359,6 +391,11 @@ export default function Player({
   const effectiveAspect = targetAspect === 'auto'
     ? (isVideoVertical ? '9:16' : '16:9')
     : targetAspect;
+  const stageAspectRatio =
+    effectiveAspect === '9:16' ? 9 / 16 :
+    effectiveAspect === '1:1' ? 1 :
+    effectiveAspect === '4:5' ? 4 / 5 :
+    16 / 9;
 
   // Find ALL active main video/object clips at current project time (bottom-to-top, supports multiple simultaneous objects on same track)
   const visibleTracks = tracks.filter(t => t.visible !== false);
@@ -1087,6 +1124,13 @@ export default function Player({
                     <img
                       src={activeClip.videoUrl}
                       alt={activeClip.videoName || 'Imagem'}
+                      onLoad={(e) => {
+                        const { naturalWidth, naturalHeight } = e.currentTarget;
+                        if (naturalWidth && naturalHeight && activeClip?.videoUrl) {
+                          const ratio = naturalWidth / naturalHeight;
+                          setMediaAspectMap(prev => prev[activeClip.videoUrl] === ratio ? prev : { ...prev, [activeClip.videoUrl]: ratio });
+                        }
+                      }}
                       style={{
                         border: (activeClip.borderWidth || 0) > 0 ? `${activeClip.borderWidth}px solid ${activeClip.borderColor || '#FFFFFF'}` : undefined,
                         boxShadow: activeClip.shadowEnabled ? '0 14px 36px rgba(0,0,0,0.65)' : undefined
@@ -1138,37 +1182,64 @@ export default function Player({
                   className="max-w-full max-h-full w-auto h-auto object-contain relative z-10 cursor-move"
                   muted={isCurrentTrackMuted}
                   playsInline
+                  onLoadedMetadata={(e) => {
+                    const { videoWidth, videoHeight } = e.currentTarget;
+                    const keyUrl = activeClip?.videoUrl || videoUrl;
+                    if (videoWidth && videoHeight && keyUrl) {
+                      const ratio = videoWidth / videoHeight;
+                      setMediaAspectMap(prev => prev[keyUrl] === ratio ? prev : { ...prev, [keyUrl]: ratio });
+                    }
+                  }}
                   onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
                 />
 
-                {/* Interactive Corner Resize Box for Selected Base Clip */}
-                {activeClip && selectedClipId === activeClip.id && isCurrentTrackVisible && (
-                  <div
-                    style={{
-                      transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio})`,
-                      zIndex: 11
-                    }}
-                    className="absolute inset-0 pointer-events-none ring-2 ring-cyan-400/90 shadow-[0_0_20px_rgba(34,211,238,0.25)]"
-                  >
-                    {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
-                      const posCls =
-                        corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
-                          corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                            corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
-                              corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
-                                corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                                  '-bottom-1.5 -right-1.5 cursor-nwse-resize';
-                      return (
-                        <div
-                          key={corner}
-                          onPointerDown={(e) => handleStageClipResizeStart(e, activeClip, corner)}
-                          className={`pointer-events-auto absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md`}
-                          title="Arraste para redimensionar"
-                        />
-                      );
-                    })}
-                  </div>
-                )}
+                {/* Interactive Corner Resize Box for Selected Base Clip (hidden during playback, fitted to actual media aspect) */}
+                {activeClip && selectedClipId === activeClip.id && isCurrentTrackVisible && !isPlaying && (() => {
+                  const keyUrl = activeClip?.videoUrl || videoUrl;
+                  const baseMediaAspect = keyUrl ? mediaAspectMap[keyUrl] || null : null;
+                  return (
+                    <div
+                      style={{
+                        transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio})`,
+                        zIndex: 11
+                      }}
+                      className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                    >
+                      <div
+                        style={
+                          baseMediaAspect
+                            ? {
+                                aspectRatio: `${baseMediaAspect}`,
+                                width: baseMediaAspect < stageAspectRatio ? 'auto' : '100%',
+                                height: baseMediaAspect < stageAspectRatio ? '100%' : 'auto',
+                                maxWidth: '100%',
+                                maxHeight: '100%'
+                              }
+                            : { width: '100%', height: '100%' }
+                        }
+                        className="relative pointer-events-none ring-2 ring-cyan-400/90 shadow-[0_0_20px_rgba(34,211,238,0.25)]"
+                      >
+                        {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
+                          const posCls =
+                            corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
+                              corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                                corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
+                                  corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                                    corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                                      '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                          return (
+                            <div
+                              key={corner}
+                              onPointerDown={(e) => handleStageClipResizeStart(e, activeClip, corner)}
+                              className={`pointer-events-auto absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md`}
+                              title="Arraste para redimensionar"
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Upper-track Simultaneous Video Layers (PiP / Side-by-Side) */}
                 {overlayVideoLayers.map((ovClip, idx) => {
@@ -1182,7 +1253,8 @@ export default function Player({
                       muteOriginal={muteOriginal}
                       trackMuted={ovTrack?.muted === true}
                       zIndex={12 + idx}
-                      isSelected={selectedClipId === ovClip.id}
+                      stageAspectRatio={stageAspectRatio}
+                      isSelected={selectedClipId === ovClip.id && !isPlaying}
                       onPointerDown={handleStageClipPointerDown}
                       onResizeStart={handleStageClipResizeStart}
                     />
@@ -1364,7 +1436,7 @@ export default function Player({
 
                   const subPosX = evaluateKeyframes(activeSub.keyframes?.posX, elapsed, activeSub.posX ?? subtitleStyle.posX ?? 0);
                   const subPosY = evaluateKeyframes(activeSub.keyframes?.posY, elapsed, activeSub.posY ?? subtitleStyle.posY ?? 82);
-                  const isSubSelected = selectedSubtitleId === activeSub.id;
+                  const isSubSelected = selectedSubtitleId === activeSub.id && !isPlaying;
 
                   return (
                     <div

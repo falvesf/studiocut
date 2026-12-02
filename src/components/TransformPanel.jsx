@@ -165,6 +165,108 @@ export default function TransformPanel({
           </button>
         )}
 
+        {/* Photo Frame, Border & Blurred Background (16:9 / Reels Photo Standard) */}
+        <div className="space-y-2.5 pb-3 border-b border-slate-800/80">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-slate-200 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              Moldura & Fundo Borrado
+            </span>
+            <button
+              type="button"
+              onClick={() => updateSelectedClip({
+                blurBg: true,
+                blurAmount: selectedClip?.blurAmount || 25,
+                borderWidth: selectedClip?.borderWidth || 8,
+                borderColor: selectedClip?.borderColor || '#FFFFFF',
+                shadowEnabled: true,
+                scale: currentScale >= 95 ? 80 : currentScale
+              })}
+              className="px-2 py-1 rounded-md bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-[10px] font-bold shadow cursor-pointer transition"
+              title="Aplica borda branca, sombra e fundo borrado da própria imagem/vídeo"
+            >
+              ✨ Padrão Foto
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between bg-slate-950/60 px-2.5 py-2 rounded-lg border border-slate-800">
+            <div>
+              <span className="text-[11px] font-semibold text-slate-200 block">Fundo Borrado da Própria Mídia</span>
+              <span className="text-[9px] text-slate-500">Preenche os lados com a imagem/vídeo desfocado</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => updateSelectedClip({ blurBg: !selectedClip?.blurBg })}
+              className={`px-2.5 py-1 rounded-md text-[10px] font-bold border cursor-pointer transition ${
+                selectedClip?.blurBg
+                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                  : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+              }`}
+            >
+              {selectedClip?.blurBg ? 'Ativo' : 'Desativado'}
+            </button>
+          </div>
+
+          {selectedClip?.blurBg && (
+            <div className="space-y-1">
+              <div className="flex justify-between text-[10px] text-slate-400">
+                <span>Intensidade do Desfoque (Blur)</span>
+                <span className="font-mono text-cyan-300 font-bold">{selectedClip?.blurAmount ?? 25}px</span>
+              </div>
+              <input
+                type="range"
+                min="5"
+                max="50"
+                step="1"
+                value={selectedClip?.blurAmount ?? 25}
+                onChange={(e) => updateSelectedClip({ blurAmount: parseInt(e.target.value) })}
+                className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-cyan-400"
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 items-center">
+            <div className="space-y-1">
+              <div className="flex justify-between text-[10px] text-slate-400">
+                <span>Borda (Moldura)</span>
+                <span className="font-mono text-indigo-300 font-bold">{selectedClip?.borderWidth ?? 0}px</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="24"
+                step="1"
+                value={selectedClip?.borderWidth ?? 0}
+                onChange={(e) => updateSelectedClip({ borderWidth: parseInt(e.target.value) })}
+                className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-indigo-400"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3">
+              <label className="flex items-center gap-1.5 bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
+                <span>Cor</span>
+                <input
+                  type="color"
+                  value={selectedClip?.borderColor || '#FFFFFF'}
+                  onChange={(e) => updateSelectedClip({ borderColor: e.target.value })}
+                  className="w-5 h-4 bg-transparent border-0 cursor-pointer"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => updateSelectedClip({ shadowEnabled: !selectedClip?.shadowEnabled })}
+                className={`px-2 py-1 rounded border text-[10px] font-semibold cursor-pointer transition ${
+                  selectedClip?.shadowEnabled
+                    ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200'
+                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                }`}
+              >
+                Sombra
+              </button>
+            </div>
+          </div>
+        </div>
+
         {/* Scale (Zoom) Slider & Direct Number Input */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-slate-300 font-semibold text-[11px]">
@@ -313,109 +415,8 @@ export default function TransformPanel({
           </div>
         </div>
 
-        {/* Photo Frame, Border & Blurred Background (16:9 / Reels Photo Standard) */}
-        <div className="space-y-2.5 pt-3 border-t border-slate-800/80">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-200 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              Moldura & Fundo Borrado
-            </span>
-            <button
-              type="button"
-              onClick={() => updateSelectedClip({
-                blurBg: true,
-                blurAmount: selectedClip?.blurAmount || 25,
-                borderWidth: selectedClip?.borderWidth || 8,
-                borderColor: selectedClip?.borderColor || '#FFFFFF',
-                shadowEnabled: true,
-                scale: currentScale >= 95 ? 80 : currentScale
-              })}
-              className="px-2 py-1 rounded-md bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-[10px] font-bold shadow cursor-pointer transition"
-              title="Aplica borda branca, sombra e fundo borrado da própria imagem/vídeo"
-            >
-              ✨ Padrão Foto
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between bg-slate-950/60 px-2.5 py-2 rounded-lg border border-slate-800">
-            <div>
-              <span className="text-[11px] font-semibold text-slate-200 block">Fundo Borrado da Própria Mídia</span>
-              <span className="text-[9px] text-slate-500">Preenche os lados com a imagem/vídeo desfocado</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => updateSelectedClip({ blurBg: !selectedClip?.blurBg })}
-              className={`px-2.5 py-1 rounded-md text-[10px] font-bold border cursor-pointer transition ${
-                selectedClip?.blurBg
-                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
-                  : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
-              }`}
-            >
-              {selectedClip?.blurBg ? 'Ativo' : 'Desativado'}
-            </button>
-          </div>
-
-          {selectedClip?.blurBg && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-[10px] text-slate-400">
-                <span>Intensidade do Desfoque (Blur)</span>
-                <span className="font-mono text-cyan-300 font-bold">{selectedClip?.blurAmount ?? 25}px</span>
-              </div>
-              <input
-                type="range"
-                min="5"
-                max="50"
-                step="1"
-                value={selectedClip?.blurAmount ?? 25}
-                onChange={(e) => updateSelectedClip({ blurAmount: parseInt(e.target.value) })}
-                className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-cyan-400"
-              />
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2 items-center">
-            <div className="space-y-1">
-              <div className="flex justify-between text-[10px] text-slate-400">
-                <span>Borda (Moldura)</span>
-                <span className="font-mono text-indigo-300 font-bold">{selectedClip?.borderWidth ?? 0}px</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="24"
-                step="1"
-                value={selectedClip?.borderWidth ?? 0}
-                onChange={(e) => updateSelectedClip({ borderWidth: parseInt(e.target.value) })}
-                className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-indigo-400"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3">
-              <label className="flex items-center gap-1.5 bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
-                <span>Cor</span>
-                <input
-                  type="color"
-                  value={selectedClip?.borderColor || '#FFFFFF'}
-                  onChange={(e) => updateSelectedClip({ borderColor: e.target.value })}
-                  className="w-5 h-4 bg-transparent border-0 cursor-pointer"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => updateSelectedClip({ shadowEnabled: !selectedClip?.shadowEnabled })}
-                className={`px-2 py-1 rounded border text-[10px] font-semibold cursor-pointer transition ${
-                  selectedClip?.shadowEnabled
-                    ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200'
-                    : 'bg-slate-800 border-slate-700 text-slate-400'
-                }`}
-              >
-                Sombra
-              </button>
-            </div>
-          </div>
-
-          {/* Entry / Exit Animations for Objects, Photos & Videos */}
-          <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+        {/* Entry / Exit Animations for Objects, Photos & Videos */}
+        <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
             <span className="text-[11px] font-bold text-slate-200 flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5 text-purple-400" />
               Animação de Entrada & Saída
@@ -469,7 +470,6 @@ export default function TransformPanel({
                 />
               </div>
             )}
-          </div>
         </div>
       </div>
 

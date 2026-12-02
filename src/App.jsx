@@ -1265,7 +1265,7 @@ export default function App() {
     { id: 'media', label: 'Mídias', icon: FolderPlus, highlight: true },
     { id: 'elements', label: 'Objetos', icon: Shapes },
     { id: 'trim', label: 'Corte', icon: Scissors },
-    { id: 'transform', label: 'Escala/Zoom', icon: ZoomIn },
+    { id: 'transform', label: 'Escala & Borda', icon: ZoomIn },
     { id: 'overlay', label: 'Logo/Selo', icon: ImageIcon },
     { id: 'speed', label: 'Velocidade', icon: Gauge },
     { id: 'audio', label: 'Áudio & Fade', icon: Volume2 },
