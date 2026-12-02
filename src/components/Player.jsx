@@ -756,8 +756,8 @@ export default function Player({
       const onMove = (ev) => {
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
-        const newX = Math.max(-45, Math.min(45, Math.round(origX + (dx / rect.width) * 100)));
-        const newY = Math.max(5, Math.min(95, Math.round(origY + (dy / rect.height) * 100)));
+        const newX = Math.max(-50, Math.min(50, Math.round(origX + (dx / rect.width) * 100)));
+        const newY = Math.max(1, Math.min(99, Math.round(origY + (dy / rect.height) * 100)));
         setSubtitleStyle(prev => ({ ...prev, posX: newX, posY: newY }));
         setSubtitles(prev => prev.map(s => s.id === targetSub.id ? { ...s, posX: newX, posY: newY } : s));
         setTransformHud(`Texto X: ${newX}% | Y: ${newY}%`);

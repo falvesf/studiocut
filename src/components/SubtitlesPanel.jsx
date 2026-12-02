@@ -30,6 +30,9 @@ export default function SubtitlesPanel({
 }) {
   const { showAlert } = useDialog();
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
+  const [fontSearch, setFontSearch] = useState('');
+  const [savedFontBeforeHover, setSavedFontBeforeHover] = useState(null);
 
   const stylePresets = [
     { name: 'CapCut Amarelo', color: '#FACC15', assColor: '&H0015CCFA', bgColor: 'none', outline: '#000000' },
@@ -242,24 +245,94 @@ export default function SubtitlesPanel({
 
         {/* Font family & quick toggles */}
         <div className="grid grid-cols-2 gap-2 pt-1">
-          <div>
+          <div className="relative">
             <label className="text-[10px] text-slate-400 block mb-1 flex items-center gap-1">
               <Type className="w-3 h-3 text-purple-400" /> Fonte ({fontFamilies.length})
             </label>
-            <select
-              value={subtitleStyle.fontFamily || 'Montserrat'}
-              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, fontFamily: e.target.value }))}
-              className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
+            <button
+              type="button"
+              onClick={() => {
+                if (!fontDropdownOpen) {
+                  setSavedFontBeforeHover(subtitleStyle.fontFamily || 'Montserrat');
+                  setFontSearch('');
+                  setFontDropdownOpen(true);
+                } else {
+                  if (savedFontBeforeHover) {
+                    setSubtitleStyle(prev => ({ ...prev, fontFamily: savedFontBeforeHover }));
+                  }
+                  setSavedFontBeforeHover(null);
+                  setFontDropdownOpen(false);
+                }
+              }}
+              className="w-full bg-slate-800 hover:bg-slate-700/80 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px] flex items-center justify-between gap-1 cursor-pointer"
+              title="Passe o mouse sobre as fontes para visualizar ao vivo no vídeo"
             >
-              {!fontFamilies.includes(subtitleStyle.fontFamily || 'Montserrat') && (
-                <option value={subtitleStyle.fontFamily || 'Montserrat'}>
-                  {subtitleStyle.fontFamily || 'Montserrat'}
-                </option>
-              )}
-              {fontFamilies.map(f => (
-                <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>
-              ))}
-            </select>
+              <span className="truncate" style={{ fontFamily: subtitleStyle.fontFamily || 'Montserrat' }}>
+                {subtitleStyle.fontFamily || 'Montserrat'}
+              </span>
+              <span className="text-[9px] text-slate-400 shrink-0">▼</span>
+            </button>
+
+            {fontDropdownOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => {
+                    if (savedFontBeforeHover) {
+                      setSubtitleStyle(prev => ({ ...prev, fontFamily: savedFontBeforeHover }));
+                    }
+                    setSavedFontBeforeHover(null);
+                    setFontDropdownOpen(false);
+                  }}
+                />
+                <div className="absolute left-0 top-full mt-1 w-60 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden">
+                  <div className="p-1.5 border-b border-slate-800">
+                    <input
+                      type="text"
+                      value={fontSearch}
+                      onChange={(e) => setFontSearch(e.target.value)}
+                      placeholder="Buscar fonte... (passe o mouse)"
+                      autoFocus
+                      className="w-full bg-slate-950 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px] focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                  <div
+                    className="max-h-60 overflow-y-auto p-1 space-y-0.5"
+                    onMouseLeave={() => {
+                      if (savedFontBeforeHover) {
+                        setSubtitleStyle(prev => ({ ...prev, fontFamily: savedFontBeforeHover }));
+                      }
+                    }}
+                  >
+                    {fontFamilies
+                      .filter(f => !fontSearch.trim() || f.toLowerCase().includes(fontSearch.toLowerCase()))
+                      .map(f => {
+                        const isActive = (savedFontBeforeHover || subtitleStyle.fontFamily || 'Montserrat') === f;
+                        return (
+                          <button
+                            key={f}
+                            type="button"
+                            onMouseEnter={() => setSubtitleStyle(prev => ({ ...prev, fontFamily: f }))}
+                            onClick={() => {
+                              setSubtitleStyle(prev => ({ ...prev, fontFamily: f }));
+                              setSavedFontBeforeHover(null);
+                              setFontDropdownOpen(false);
+                            }}
+                            style={{ fontFamily: f }}
+                            className={`w-full text-left px-2 py-1.5 rounded-lg text-[12px] truncate transition cursor-pointer ${
+                              isActive
+                                ? 'bg-purple-600 text-white font-semibold'
+                                : 'text-slate-200 hover:bg-indigo-600/40 hover:text-white'
+                            }`}
+                          >
+                            {f}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
           <div className="flex items-end gap-1.5">
             <button
@@ -432,8 +505,8 @@ export default function SubtitlesPanel({
                   </div>
                   <input
                     type="range"
-                    min="-40"
-                    max="40"
+                    min="-50"
+                    max="50"
                     step="1"
                     value={curPosX}
                     onChange={(e) => updateSubPos('posX', parseInt(e.target.value))}
@@ -464,8 +537,8 @@ export default function SubtitlesPanel({
                   </div>
                   <input
                     type="range"
-                    min="10"
-                    max="90"
+                    min="1"
+                    max="99"
                     step="1"
                     value={curPosY}
                     onChange={(e) => updateSubPos('posY', parseInt(e.target.value))}
