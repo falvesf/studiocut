@@ -163,18 +163,9 @@ export default function TrimPanel({
           Corte & Divisão com a Tesoura
         </h3>
         <p className="text-slate-400 text-[11px]">
-          Divida o vídeo em partes com a tesoura, remova os pedaços que não quiser e ajuste os trechos restantes.
+          Ajuste com precisão os tempos de início e fim do trecho selecionado ou use o Auto-Cut de silêncios. Para dividir faixas, use <strong className="text-slate-300">Dividir (S)</strong> na timeline.
         </p>
       </div>
-
-      {/* Big Action: Scissors Split */}
-      <button
-        onClick={splitCurrent}
-        className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/30 cursor-pointer"
-      >
-        <Scissors className="w-4 h-4 text-cyan-200" />
-        <span>Dividir Trecho no Cursor [S]</span>
-      </button>
 
       {/* Selected Clip Adjustments */}
       {selectedClip && (

@@ -677,6 +677,32 @@ export default function Timeline({
   const handleSplit = () => {
     if (projectDuration <= 0 && audioClips.length === 0) return;
 
+    // -1. If a subtitle/text block is selected, split it at currentTime
+    const selSub = subtitles.find(s => s.id === selectedSubtitleId);
+    if (selSub) {
+      const sStart = Number(selSub.start) || 0;
+      const sEnd = Number(selSub.end) || sStart + 2;
+      if (currentTime > sStart + 0.05 && currentTime < sEnd - 0.05) {
+        const firstPart = { ...selSub, end: currentTime };
+        const secondPart = {
+          ...selSub,
+          id: Date.now() + Math.floor(Math.random() * 1000),
+          start: currentTime
+        };
+        setSubtitles(prev => {
+          const idx = prev.findIndex(s => s.id === selSub.id);
+          if (idx === -1) return prev;
+          const next = [...prev];
+          next.splice(idx, 1, firstPart, secondPart);
+          return next;
+        });
+        setSelectedSubtitleId(secondPart.id);
+      } else {
+        showAlert('Posicione a agulha amarela dentro do bloco de texto selecionado para dividir.');
+      }
+      return;
+    }
+
     // 0. If an audio clip is selected, split it (or warn if needle is outside it)
     const selAudio = audioClips.find(ac => ac.id === selectedAudioClipId);
     if (selAudio) {
@@ -764,8 +790,31 @@ export default function Timeline({
     pushHistorySnapshot(newClips, tracks, secondPart.id);
   };
 
-  // Trim Left: Discard everything to the left of the needle in selected clip
+  // Trim Left: Discard everything to the left of the needle in selected clip (video, audio, text, or object)
   const handleTrimLeft = () => {
+    if (selectedSubtitleId) {
+      const selSub = subtitles.find(s => s.id === selectedSubtitleId);
+      if (!selSub || currentTime <= (selSub.start || 0) || currentTime >= (selSub.end || 0) - 0.1) return;
+      setSubtitles(prev => prev.map(s => s.id === selSub.id ? { ...s, start: currentTime } : s));
+      return;
+    }
+    if (selectedAudioClipId) {
+      const selAudio = audioClips.find(ac => ac.id === selectedAudioClipId);
+      if (!selAudio) return;
+      const aStart = selAudio.timelineStart || 0;
+      const aSpeed = selAudio.speed || 1;
+      const aEnd = selAudio.end || selAudio.duration || 10;
+      const offset = (currentTime - aStart) * aSpeed;
+      const newStart = (selAudio.start || 0) + offset;
+      if (offset <= 0 || newStart >= aEnd - 0.1) return;
+      const actualShift = offset / aSpeed;
+      setAudioClips(prev => prev.map(ac => ac.id === selAudio.id ? {
+        ...ac,
+        start: newStart,
+        timelineStart: aStart + actualShift
+      } : ac));
+      return;
+    }
     if (!selectedClip) return;
     const offset = (currentTime - selectedClip.timelineStart) * (selectedClip.speed || 1.0);
     const newStart = selectedClip.start + offset;
@@ -781,8 +830,25 @@ export default function Timeline({
     pushHistorySnapshot(updatedClips, tracks, selectedClip.id);
   };
 
-  // Trim Right: Discard everything to the right of the needle in selected clip
+  // Trim Right: Discard everything to the right of the needle in selected clip (video, audio, text, or object)
   const handleTrimRight = () => {
+    if (selectedSubtitleId) {
+      const selSub = subtitles.find(s => s.id === selectedSubtitleId);
+      if (!selSub || currentTime <= (selSub.start || 0) + 0.1 || currentTime >= (selSub.end || 0)) return;
+      setSubtitles(prev => prev.map(s => s.id === selSub.id ? { ...s, end: currentTime } : s));
+      return;
+    }
+    if (selectedAudioClipId) {
+      const selAudio = audioClips.find(ac => ac.id === selectedAudioClipId);
+      if (!selAudio) return;
+      const aStart = selAudio.timelineStart || 0;
+      const aSpeed = selAudio.speed || 1;
+      const offset = (currentTime - aStart) * aSpeed;
+      const newEnd = (selAudio.start || 0) + offset;
+      if (newEnd <= (selAudio.start || 0) + 0.1) return;
+      setAudioClips(prev => prev.map(ac => ac.id === selAudio.id ? { ...ac, end: newEnd } : ac));
+      return;
+    }
     if (!selectedClip) return;
     const offset = (currentTime - selectedClip.timelineStart) * (selectedClip.speed || 1.0);
     const newEnd = selectedClip.start + offset;
@@ -1227,13 +1293,13 @@ export default function Timeline({
           <button
             type="button"
             onClick={handleSplit}
-            disabled={clips.length === 0}
+            disabled={clips.length === 0 && audioClips.length === 0 && subtitles.length === 0}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition shadow-md ${
-              clips.length > 0
+              (clips.length > 0 || audioClips.length > 0 || subtitles.length > 0)
                 ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30 cursor-pointer'
                 : 'bg-slate-800 text-slate-600 cursor-not-allowed opacity-40'
             }`}
-            title={clips.length > 0 ? "Dividir o vídeo no ponto da agulha (Atalho: S)" : "Importe um vídeo para usar a tesoura"}
+            title={(clips.length > 0 || audioClips.length > 0 || subtitles.length > 0) ? "Dividir a faixa selecionada no ponto da agulha (Atalho: S)" : "Importe uma mídia ou texto para usar a tesoura"}
           >
             <Scissors className="w-4 h-4 text-cyan-200" />
             <span>Dividir (S)</span>
@@ -1243,13 +1309,13 @@ export default function Timeline({
           <button
             type="button"
             onClick={handleTrimLeft}
-            disabled={clips.length === 0 || !selectedClip}
+            disabled={!selectedClip && !selectedAudioClipId && !selectedSubtitleId}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold transition border ${
-              clips.length > 0 && selectedClip
+              (selectedClip || selectedAudioClipId || selectedSubtitleId)
                 ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700 cursor-pointer'
                 : 'bg-slate-850 text-slate-600 border-slate-800 cursor-not-allowed opacity-40'
             }`}
-            title="Cortar início até a agulha (Atalho: Q)"
+            title="Cortar início da faixa selecionada até a agulha (Atalho: Q)"
           >
             <span>« Cortar Início (Q)</span>
           </button>
@@ -1257,13 +1323,13 @@ export default function Timeline({
           <button
             type="button"
             onClick={handleTrimRight}
-            disabled={clips.length === 0 || !selectedClip}
+            disabled={!selectedClip && !selectedAudioClipId && !selectedSubtitleId}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold transition border ${
-              clips.length > 0 && selectedClip
+              (selectedClip || selectedAudioClipId || selectedSubtitleId)
                 ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700 cursor-pointer'
                 : 'bg-slate-850 text-slate-600 border-slate-800 cursor-not-allowed opacity-40'
             }`}
-            title="Cortar do cursor até o fim (Atalho: W)"
+            title="Cortar do cursor até o fim da faixa selecionada (Atalho: W)"
           >
             <span>Cortar Fim » (W)</span>
           </button>
@@ -1387,7 +1453,7 @@ export default function Timeline({
       <div className="relative flex-1 flex overflow-hidden">
         {/* Left Column: Track Headers with CapCut Icons */}
         <div className="w-52 border-r border-slate-800/80 bg-[#0d0f18] flex flex-col shrink-0 select-none overflow-y-auto">
-          <div className="h-6 border-b border-slate-800/80 px-2 flex items-center justify-between text-[10px] text-slate-500 font-mono font-bold shrink-0">
+          <div className="sticky top-0 z-20 h-6 border-b border-slate-800/80 px-2 flex items-center justify-between text-[10px] text-slate-500 font-mono font-bold shrink-0 bg-[#0d0f18]">
             <span>FAIXAS & CAMADAS</span>
             <span>CONTROLE</span>
           </div>
@@ -1590,10 +1656,10 @@ export default function Timeline({
               width: `${zoomLevel > 1.0 ? zoomLevel * 100 : 100}%`,
               minWidth: '100%'
             }}
-            className="relative flex-1 flex flex-col min-h-full"
+            className="relative flex-1 flex flex-col min-h-full h-max"
           >
-          {/* Time Ruler (Top - CapCut Desktop Style) */}
-          <div className="h-6 border-b border-slate-800/80 relative font-mono text-[9px] text-slate-500 select-none bg-[#090b12] shrink-0 overflow-hidden">
+          {/* Time Ruler (Sticky Top - always visible on vertical scroll) */}
+          <div className="sticky top-0 z-30 h-6 border-b border-slate-800/80 relative font-mono text-[9px] text-slate-500 select-none bg-[#090b12] shrink-0 overflow-hidden">
             {tickTimes.map((t, idx) => {
               const leftPct = (t / timelineViewDuration) * 100;
               return (
