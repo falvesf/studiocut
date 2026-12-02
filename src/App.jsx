@@ -129,6 +129,7 @@ export default function App() {
   const [renderedResult, setRenderedResult] = useState(null);
 
   const fileInputRef = useRef(null);
+  const importTargetTrackRef = useRef(null);
   const videoRef = useRef(null);
 
   // Universal Undo / Redo History System (Ctrl+Z / Ctrl+Y)
@@ -737,19 +738,25 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  const handleImportForTrack = (trackId) => {
+    importTargetTrackRef.current = trackId;
+    fileInputRef.current?.click();
+  };
+
   const handleVideoUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (!file || importProgress) return;
+    if (!file || importProgress) {
+      importTargetTrackRef.current = null;
+      return;
+    }
+    const targetTrackId = importTargetTrackRef.current;
+    importTargetTrackRef.current = null;
 
     try {
       const data = await uploadMediaWithProgress(file, setImportProgress);
       if (data.success) {
-        setVideoFile(file);
-        setVideoUrl(data.url);
-        setVideoPath(data.path);
-        setVideoInfo(data.info);
-        const dur = data.info?.duration || 0;
-        setDuration(dur);
+        const isImage = data.type === 'image';
+        const dur = isImage ? 5 : (data.info?.duration || 5);
 
         // Add to project media pool (avoid duplicates in this project)
         setMediaList(prev => {
@@ -764,7 +771,7 @@ export default function App() {
               filename: data.filename,
               path: data.path,
               url: data.url,
-              type: 'video',
+              type: isImage ? 'image' : 'video',
               duration: dur,
               width: data.info?.width || 0,
               height: data.info?.height || 0
@@ -773,30 +780,49 @@ export default function App() {
         });
 
         const newClipId = `clip_${Date.now()}`;
-        setClips([
-          {
-            id: newClipId,
-            trackId: 'track_1',
-            start: 0,
-            end: dur,
-            videoUrl: data.url,
-            videoPath: data.path,
-            videoName: data.originalName,
-            transitionToNext: 'none',
-            speed: 1.0,
-            scale: 100,
-            posX: 0,
-            posY: 0,
-            fadeIn: 0,
-            fadeOut: 0,
-            volume: 1.0,
-            muted: false
+        const newClipObj = {
+          id: newClipId,
+          trackId: targetTrackId || 'track_1',
+          clipType: isImage ? 'image' : 'video',
+          start: 0,
+          end: dur,
+          timelineStart: targetTrackId && clips.length > 0 ? Math.max(0, Number(currentTime) || 0) : 0,
+          videoUrl: data.url,
+          videoPath: data.path,
+          videoName: data.originalName,
+          transitionToNext: 'none',
+          speed: 1.0,
+          scale: targetTrackId && clips.length > 0 ? 45 : 100,
+          posX: 0,
+          posY: 0,
+          fadeIn: 0,
+          fadeOut: 0,
+          volume: 1.0,
+          muted: false
+        };
+
+        if (targetTrackId && clips.length > 0) {
+          setClips(prev => [...prev, newClipObj]);
+          setSelectedClipId(newClipId);
+          if (!videoUrl) {
+            setVideoFile(file);
+            setVideoUrl(data.url);
+            setVideoPath(data.path);
+            setVideoInfo(data.info);
+            setDuration(dur);
           }
-        ]);
-        setSelectedClipId(newClipId);
-        setCurrentTime(0);
-        setSubtitles([]);
-        setSilences([]);
+        } else {
+          setVideoFile(file);
+          setVideoUrl(data.url);
+          setVideoPath(data.path);
+          setVideoInfo(data.info);
+          setDuration(dur);
+          setClips([newClipObj]);
+          setSelectedClipId(newClipId);
+          setCurrentTime(0);
+          setSubtitles([]);
+          setSilences([]);
+        }
         if (data.reused) {
           showAlert({
             title: 'Mídia Reutilizada',
@@ -1148,7 +1174,7 @@ export default function App() {
       <input
         type="file"
         ref={fileInputRef}
-        accept="video/*"
+        accept="video/*,image/*"
         className="hidden"
         onChange={handleVideoUpload}
       />
@@ -1373,6 +1399,7 @@ export default function App() {
         selectedAudioClipId={selectedAudioClipId}
         setSelectedAudioClipId={setSelectedAudioClipId}
         setActiveTab={setActiveTab}
+        onImportToTrack={handleImportForTrack}
         undo={undo}
         redo={redo}
         canUndo={canUndo}

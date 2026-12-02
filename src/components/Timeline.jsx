@@ -137,6 +137,7 @@ export default function Timeline({
   selectedAudioClipId = null,
   setSelectedAudioClipId = () => {},
   setActiveTab = () => {},
+  onImportToTrack = null,
   undo = () => {},
   redo = () => {},
   canUndo = false,
@@ -1714,18 +1715,28 @@ export default function Timeline({
                 }`}
               >
                 <div className="relative w-full h-full">
-                  {/* Empty Project Track Placeholder (CapCut Desktop style) */}
-                  {clips.length === 0 && track.id === 'track_1' && (
+                  {/* Empty Track Placeholder (Click to import media directly into this track) */}
+                  {trackClips.length === 0 && (
                     <div
-                      onClick={() => {
-                        const input = document.querySelector('input[type="file"]');
-                        if (input) input.click();
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onImportToTrack) {
+                          onImportToTrack(track.id);
+                        } else {
+                          const input = document.querySelector('input[type="file"]');
+                          if (input) input.click();
+                        }
                       }}
                       className="absolute inset-0 m-0.5 rounded-lg border border-dashed border-slate-700/80 bg-slate-900/40 hover:bg-slate-900/70 hover:border-indigo-500/50 flex items-center justify-center text-slate-400 hover:text-indigo-300 transition cursor-pointer"
                     >
                       <div className="flex items-center gap-2 text-xs font-semibold">
                         <Film className="w-4 h-4 text-indigo-400" />
-                        <span>Arraste o material aqui ou clique para importar e começar a criar</span>
+                        <span>
+                          {clips.length === 0 && track.id === 'track_1'
+                            ? 'Arraste o material aqui ou clique para importar e começar a criar'
+                            : `+ Clique para importar vídeo/imagem na ${track.name}`}
+                        </span>
                       </div>
                     </div>
                   )}
