@@ -457,11 +457,18 @@ function hexToAssColor(hex, alphaHex = '00') {
 
 export function generateAssContent(subtitles, style = {}) {
   const primaryColor = style.primaryColor || hexToAssColor(style.color || '#FACC15');
-  const hasBg = style.bgColor && style.bgColor !== 'none';
+  const rawBg = style.bgColor || 'none';
+  const hasBg = rawBg && rawBg !== 'none';
+  const bgHex =
+    rawBg === 'gradient-blue' ? '#0E7490' :
+    rawBg === 'gradient-dark' ? '#0F172A' :
+    rawBg === 'gradient-purple' ? '#4F46E5' :
+    rawBg;
+  const bgAlpha = rawBg.startsWith('gradient-') ? '35' : '15';
   const outlineColor = hasBg
-    ? hexToAssColor(style.bgColor, '15')
+    ? hexToAssColor(bgHex, bgAlpha)
     : hexToAssColor(style.outlineColor || '#000000');
-  const backColor = hasBg ? hexToAssColor(style.bgColor, '15') : '&H80000000';
+  const backColor = hasBg ? hexToAssColor(bgHex, bgAlpha) : '&H80000000';
   const fontFamily = style.fontFamily || 'Montserrat';
   const fontSize = style.fontSize || 24;
   const bold = (style.bold ?? true) ? -1 : 0;
@@ -697,8 +704,13 @@ export function executeRender({
       if (!uniqueVideos.includes(v)) uniqueVideos.push(v);
     });
 
-    // Add video inputs
+    const isImageFile = (p) => /\.(jpg|jpeg|png|webp|gif)$/i.test(p || '');
+
+    // Add video/image inputs
     uniqueVideos.forEach(v => {
+      if (isImageFile(v)) {
+        args.push('-loop', '1', '-framerate', '30');
+      }
       args.push('-i', v);
     });
 
@@ -810,30 +822,80 @@ export function executeRender({
 
     activeClips.forEach((c, idx) => {
       const vSrc = videoInputMap[c.videoPath || inputVideo] || 0;
+      const isImgSrc = c.clipType === 'image' || isImageFile(c.videoPath || inputVideo);
       const dur = c.end - c.start;
       const speed = c.speed || 1.0;
       const scaledDur = dur / speed;
       const vLabel = `v${idx}`;
       const aLabel = `a${idx}`;
 
-      let vFilters = `trim=start=${c.start}:end=${c.end},setpts=PTS-STARTPTS`;
-      let aFilters = `atrim=start=${c.start}:end=${c.end},asetpts=PTS-STARTPTS`;
+      let vFilters = isImgSrc
+        ? `trim=duration=${scaledDur.toFixed(3)},setpts=PTS-STARTPTS,fps=30`
+        : `trim=start=${c.start}:end=${c.end},setpts=PTS-STARTPTS`;
+      let aFilters = isImgSrc
+        ? `atrim=0:${scaledDur.toFixed(3)},asetpts=PTS-STARTPTS`
+        : `atrim=start=${c.start}:end=${c.end},asetpts=PTS-STARTPTS`;
 
-      if (speed !== 1.0) {
+      if (!isImgSrc && speed !== 1.0) {
         vFilters += `,setpts=(1/${speed})*PTS`;
         const aTempoStr = buildAtempoFilter(speed);
         if (aTempoStr) aFilters += `,${aTempoStr}`;
       }
 
-      // Zoom / Scale / Position (Transform) & Target Canvas Placement
+      // Zoom / Scale / Position / Border / Blurred Background
       const scaleVal = c.scale || 100;
       const posX = (c.posX || 0) / 100;
       const posY = (c.posY || 0) / 100;
       const factor = scaleVal / 100;
+      const bw = Math.max(0, Math.round((c.borderWidth || 0) * 1.5));
+      const borderCol = (c.borderColor || '#FFFFFF').replace('#', '0x');
+      const targetCanvasW = canvasW > 0 ? canvasW : 1920;
+      const targetCanvasH = canvasH > 0 ? canvasH : 1080;
+
+      if (c.blurBg) {
+        const blurAmt = Math.max(5, Math.min(50, Math.round(c.blurAmount || 25)));
+        const preLabel = `pre_v${idx}`;
+        const bgSub = `bgsub_${idx}`;
+        const fgSub = `fgsub_${idx}`;
+        filterParts.push(`[${vSrc}:v]${vFilters}[${preLabel}]`);
+        filterParts.push(`[${preLabel}]split=2[${bgSub}_in][${fgSub}_in]`);
+        filterParts.push(`[${bgSub}_in]scale=${targetCanvasW}:${targetCanvasH}:force_original_aspect_ratio=increase,crop=${targetCanvasW}:${targetCanvasH},boxblur=${blurAmt}:5,eq=brightness=-0.08,setsar=1[${bgSub}]`);
+
+        let fgChain = `scale=w='if(gt(a,${targetCanvasW}/${targetCanvasH}),max(16,round(${targetCanvasW}*${factor}/2)*2),-2)':h='if(gt(a,${targetCanvasW}/${targetCanvasH}),-2,max(16,round(${targetCanvasH}*${factor}/2)*2))':flags=lanczos`;
+        if (bw > 0) {
+          fgChain += `,pad=iw+${bw * 2}:ih+${bw * 2}:${bw}:${bw}:${borderCol}`;
+        }
+        fgChain += `,setsar=1`;
+        filterParts.push(`[${fgSub}_in]${fgChain}[${fgSub}]`);
+
+        let postComp = '';
+        const clipEnhance = c.enhancement || enhancement;
+        if (clipEnhance === 'cas_rtx') postComp += `,cas=strength=0.8,unsharp=5:5:0.6:5:5:0.0`;
+        else if (clipEnhance === 'whatsapp_turbo') postComp += `,hqdn3d=2.0:1.5:3.0:2.5,cas=strength=0.7,unsharp=5:5:0.8:5:5:0.0`;
+        else if (clipEnhance === 'sharpen') postComp += `,cas=strength=0.75,unsharp=5:5:1.1:5:5:0.0`;
+        else if (clipEnhance === 'denoise') postComp += `,hqdn3d=3.0:2.5:4.0:3.5`;
+
+        filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'${postComp}[${vLabel}]`);
+
+        if (isImgSrc) {
+          filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
+        } else {
+          if (mutedTrackIds.has(c.trackId) || c.muted) aFilters += `,volume=0`;
+          else if (c.volume !== undefined && c.volume !== 1.0) aFilters += `,volume=${c.volume}`;
+          filterParts.push(`[${vSrc}:a]${aFilters}[${aLabel}]`);
+        }
+        clipLabelsV.push(`[${vLabel}]`);
+        clipLabelsA.push(`[${aLabel}]`);
+        return;
+      }
 
       if (canvasW > 0 && canvasH > 0) {
         // 1. High-fidelity Lanczos scaling: scale base fit multiplied by factor
         vFilters += `,scale=w='if(gt(a,${canvasW}/${canvasH}),max(16,round(${canvasW}*${factor}/2)*2),-2)':h='if(gt(a,${canvasW}/${canvasH}),-2,max(16,round(${canvasH}*${factor}/2)*2))':flags=lanczos`;
+
+        if (bw > 0) {
+          vFilters += `,pad=iw+${bw * 2}:ih+${bw * 2}:${bw}:${bw}:${borderCol}`;
+        }
 
         // 2. Crop excess if larger than canvas (offset by posX, posY)
         vFilters += `,crop=min(in_w\\,${canvasW}):min(in_h\\,${canvasH}):max(0\\,min(in_w-${canvasW}\\,(in_w-${canvasW})/2-(${posX}*in_w))):max(0\\,min(in_h-${canvasH}\\,(in_h-${canvasH})/2-(${posY}*in_h)))`;
@@ -846,6 +908,7 @@ export function executeRender({
       } else if (scaleVal > 100) {
         vFilters += `,scale=iw*${factor}:ih*${factor}:flags=lanczos,crop=iw/${factor}:ih/${factor}:(iw-iw/${factor})/2+(${posX}*iw):(ih-ih/${factor})/2+(${posY}*ih),setsar=1`;
       } else {
+        if (bw > 0) vFilters += `,pad=iw+${bw * 2}:ih+${bw * 2}:${bw}:${bw}:${borderCol}`;
         vFilters += `,setsar=1`;
       }
 
@@ -905,7 +968,11 @@ export function executeRender({
       }
 
       filterParts.push(`[${vSrc}:v]${vFilters}[${vLabel}]`);
-      filterParts.push(`[${vSrc}:a]${aFilters}[${aLabel}]`);
+      if (isImgSrc) {
+        filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
+      } else {
+        filterParts.push(`[${vSrc}:a]${aFilters}[${aLabel}]`);
+      }
       clipLabelsV.push(`[${vLabel}]`);
       clipLabelsA.push(`[${aLabel}]`);
     });
@@ -982,12 +1049,20 @@ export function executeRender({
         const ovLabel = `ov_v${oIdx}`;
         const outLabel = `ov_comp${oIdx}`;
 
-        let ovFilters = `trim=start=${ov.start}:end=${ov.end},setpts=PTS-STARTPTS`;
-        if (speed !== 1.0) ovFilters += `,setpts=(1/${speed})*PTS`;
+        const ovBw = Math.max(0, Math.round((ov.borderWidth || 0) * 1.5));
+        const ovBorderCol = (ov.borderColor || '#FFFFFF').replace('#', '0x');
+        const ovIsImg = ov.clipType === 'image' || isImageFile(ov.videoPath || inputVideo);
+        let ovFilters = ovIsImg
+          ? `trim=duration=${ovDur.toFixed(3)},setpts=PTS-STARTPTS,fps=30`
+          : `trim=start=${ov.start}:end=${ov.end},setpts=PTS-STARTPTS`;
+        if (!ovIsImg && speed !== 1.0) ovFilters += `,setpts=(1/${speed})*PTS`;
         if (canvasW > 0 && canvasH > 0) {
           ovFilters += `,scale=w='if(gt(a,${canvasW}/${canvasH}),max(16,round(${canvasW}*${ovScale}/2)*2),-2)':h='if(gt(a,${canvasW}/${canvasH}),-2,max(16,round(${canvasH}*${ovScale}/2)*2))':flags=lanczos`;
         } else {
           ovFilters += `,scale=max(16\\,round(iw*${ovScale}/2)*2):max(16\\,round(ih*${ovScale}/2)*2):flags=lanczos`;
+        }
+        if (ovBw > 0) {
+          ovFilters += `,pad=iw+${ovBw * 2}:ih+${ovBw * 2}:${ovBw}:${ovBw}:${ovBorderCol}`;
         }
         ovFilters += `,setsar=1,setpts=PTS+${ovStart.toFixed(3)}/TB`;
 

@@ -16,6 +16,13 @@ import {
 } from 'lucide-react';
 import { evaluateKeyframes } from '../utils/keyframeHelper.js';
 
+function isImageClip(clip) {
+  if (!clip) return false;
+  if (clip.clipType === 'image') return true;
+  const target = clip.videoUrl || clip.videoName || '';
+  return /\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(target);
+}
+
 function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }) {
   const audioRef = useRef(null);
   const prevAudioClipIdRef = useRef(null);
@@ -195,44 +202,85 @@ function OverlayVideoLayer({
   const scaleRatio = evaluateKeyframes(clip.keyframes?.scale, ovLocalTime, clip.scale || 100) / 100;
   const transX = evaluateKeyframes(clip.keyframes?.posX, ovLocalTime, clip.posX || 0);
   const transY = evaluateKeyframes(clip.keyframes?.posY, ovLocalTime, clip.posY || 0);
+  const isImg = isImageClip(clip);
+  const bw = clip.borderWidth || 0;
+  const bc = clip.borderColor || '#FFFFFF';
+  const frameStyle = {
+    border: bw > 0 ? `${bw}px solid ${bc}` : undefined,
+    boxShadow: clip.shadowEnabled ? '0 14px 36px rgba(0,0,0,0.65)' : undefined
+  };
 
   return (
-    <div
-      onPointerDown={(e) => onPointerDown(e, clip)}
-      style={{
-        zIndex,
-        transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio})`
-      }}
-      className={`absolute inset-0 flex items-center justify-center cursor-move select-none ${
-        isSelected ? 'ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.35)]' : ''
-      }`}
-    >
-      <video
-        ref={elRef}
-        src={clip.videoUrl}
-        playsInline
-        className="w-full h-full object-contain pointer-events-none"
-      />
-      {isSelected && (
-        <>
-          {['nw', 'ne', 'sw', 'se'].map(corner => {
-            const posCls =
-              corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
-              corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
-              corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
-              '-bottom-1.5 -right-1.5 cursor-nwse-resize';
-            return (
-              <div
-                key={corner}
-                onPointerDown={(e) => onResizeStart(e, clip, corner)}
-                className={`absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md z-30`}
-                title="Arraste para redimensionar"
-              />
-            );
-          })}
-        </>
+    <>
+      {clip.blurBg && (
+        <div className="absolute inset-0 overflow-hidden pointer-events-none" style={{ zIndex: zIndex - 1 }}>
+          {isImg ? (
+            <img
+              src={clip.videoUrl}
+              alt=""
+              className="w-full h-full object-cover scale-110 brightness-75"
+              style={{ filter: `blur(${clip.blurAmount ?? 25}px)` }}
+            />
+          ) : (
+            <video
+              src={clip.videoUrl}
+              muted
+              loop
+              autoPlay
+              playsInline
+              className="w-full h-full object-cover scale-110 brightness-75"
+              style={{ filter: `blur(${clip.blurAmount ?? 25}px)` }}
+            />
+          )}
+        </div>
       )}
-    </div>
+      <div
+        onPointerDown={(e) => onPointerDown(e, clip)}
+        style={{
+          zIndex,
+          transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio})`
+        }}
+        className={`absolute inset-0 flex items-center justify-center cursor-move select-none ${
+          isSelected ? 'ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.35)]' : ''
+        }`}
+      >
+        {isImg ? (
+          <img
+            src={clip.videoUrl}
+            alt={clip.videoName || 'Imagem'}
+            style={frameStyle}
+            className="max-w-full max-h-full w-auto h-auto object-contain pointer-events-none"
+          />
+        ) : (
+          <video
+            ref={elRef}
+            src={clip.videoUrl}
+            playsInline
+            style={frameStyle}
+            className="max-w-full max-h-full w-auto h-auto object-contain pointer-events-none"
+          />
+        )}
+        {isSelected && (
+          <>
+            {['nw', 'ne', 'sw', 'se'].map(corner => {
+              const posCls =
+                corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
+                corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
+                corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+              return (
+                <div
+                  key={corner}
+                  onPointerDown={(e) => onResizeStart(e, clip, corner)}
+                  className={`absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md z-30`}
+                  title="Arraste para redimensionar"
+                />
+              );
+            })}
+          </>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -880,10 +928,59 @@ export default function Player({
 
           {(clips.length > 0 && (activeClip?.videoUrl || videoUrl)) ? (
             <>
+              {/* Auto Blurred Background from current clip when blurBg is enabled */}
+              {activeClip?.blurBg && activeVideoLayers.length > 0 && isCurrentTrackVisible && (
+                <div className="absolute inset-0 overflow-hidden pointer-events-none z-5">
+                  {isImageClip(activeClip) ? (
+                    <img
+                      src={activeClip.videoUrl}
+                      alt=""
+                      className="w-full h-full object-cover scale-110 brightness-75"
+                      style={{ filter: `blur(${activeClip.blurAmount ?? 25}px)` }}
+                    />
+                  ) : (
+                    <video
+                      src={activeClip.videoUrl || videoUrl}
+                      muted
+                      loop
+                      autoPlay
+                      playsInline
+                      className="w-full h-full object-cover scale-110 brightness-75"
+                      style={{ filter: `blur(${activeClip.blurAmount ?? 25}px)` }}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* Image element when base activeClip is a photo */}
+              {isImageClip(activeClip) && activeVideoLayers.length > 0 && isCurrentTrackVisible && (
+                <div
+                  onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
+                  style={{
+                    transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale})`,
+                    opacity: trOpacity,
+                    clipPath: trClipPath,
+                    transition: trIsActive ? 'none' : 'transform 0.05s ease-out',
+                    zIndex: 10
+                  }}
+                  className="absolute inset-0 flex items-center justify-center cursor-move select-none"
+                >
+                  <img
+                    src={activeClip.videoUrl}
+                    alt={activeClip.videoName || 'Imagem'}
+                    style={{
+                      border: (activeClip.borderWidth || 0) > 0 ? `${activeClip.borderWidth}px solid ${activeClip.borderColor || '#FFFFFF'}` : undefined,
+                      boxShadow: activeClip.shadowEnabled ? '0 14px 36px rgba(0,0,0,0.65)' : undefined
+                    }}
+                    className="max-w-full max-h-full w-auto h-auto object-contain pointer-events-none"
+                  />
+                </div>
+              )}
+
               {/* Main Video element with per-clip transform, live transition preview and enhancement */}
               <video
                 ref={videoRef}
-                src={activeClip?.videoUrl || videoUrl}
+                src={!isImageClip(activeClip) ? (activeClip?.videoUrl || videoUrl) : undefined}
                 style={{
                   transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale})`,
                   opacity: (() => {
@@ -904,7 +1001,9 @@ export default function Player({
                   })(),
                   clipPath: trClipPath,
                   transition: trIsActive ? 'none' : 'transform 0.05s ease-out',
-                  display: (isCurrentTrackVisible && activeVideoLayers.length > 0) ? 'block' : 'none',
+                  display: (isCurrentTrackVisible && activeVideoLayers.length > 0 && !isImageClip(activeClip)) ? 'block' : 'none',
+                  border: (activeClip?.borderWidth || 0) > 0 ? `${activeClip.borderWidth}px solid ${activeClip.borderColor || '#FFFFFF'}` : undefined,
+                  boxShadow: activeClip?.shadowEnabled ? '0 14px 36px rgba(0,0,0,0.65)' : undefined,
                   imageRendering: (isCasActive || isTurboActive || isSuperActive) ? '-webkit-optimize-contrast' : undefined,
                   filter: [
                     isCasActive
@@ -917,7 +1016,7 @@ export default function Player({
                     trBlur > 0 ? `blur(${trBlur.toFixed(1)}px)` : ''
                   ].filter(Boolean).join(' ') || undefined
                 }}
-                className="w-full h-full object-contain relative z-10 cursor-move"
+                className="max-w-full max-h-full w-auto h-auto object-contain relative z-10 cursor-move"
                 muted={isCurrentTrackMuted}
                 playsInline
                 onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
@@ -1163,7 +1262,17 @@ export default function Player({
                         fontFamily: subtitleStyle.fontFamily || 'Montserrat, sans-serif',
                         color: subtitleStyle.color || '#FACC15',
                         fontSize: `${subtitleStyle.fontSize || 24}px`,
-                        backgroundColor: hasBg ? subtitleStyle.bgColor : 'transparent',
+                        background:
+                          subtitleStyle.bgColor === 'gradient-blue'
+                            ? 'linear-gradient(90deg, rgba(14,116,144,0.94) 0%, rgba(14,116,144,0.6) 55%, rgba(14,116,144,0) 100%)'
+                            : subtitleStyle.bgColor === 'gradient-dark'
+                            ? 'linear-gradient(90deg, rgba(15,23,42,0.92) 0%, rgba(15,23,42,0.55) 55%, rgba(15,23,42,0) 100%)'
+                            : subtitleStyle.bgColor === 'gradient-purple'
+                            ? 'linear-gradient(90deg, rgba(79,70,229,0.92) 0%, rgba(79,70,229,0.55) 55%, rgba(79,70,229,0) 100%)'
+                            : hasBg
+                            ? subtitleStyle.bgColor
+                            : 'transparent',
+                        paddingRight: subtitleStyle.bgColor?.startsWith('gradient-') ? '32px' : undefined,
                         textShadow,
                         letterSpacing: '0.04em',
                         lineHeight: '1.2'

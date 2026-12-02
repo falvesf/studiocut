@@ -340,10 +340,13 @@ export default function SubtitlesPanel({
               className="bg-slate-900 text-slate-200 px-1.5 py-0.5 rounded border border-slate-700 text-[10px]"
             >
               <option value="none">Sem fundo</option>
-              <option value="#000000">Preto</option>
-              <option value="#FACC15">Amarelo</option>
-              <option value="#EF4444">Vermelho</option>
-              <option value="#4F46E5">Roxo/Azul</option>
+              <option value="gradient-blue">Degradê Azul → Transp.</option>
+              <option value="gradient-dark">Degradê Escuro → Transp.</option>
+              <option value="gradient-purple">Degradê Roxo → Transp.</option>
+              <option value="#000000">Preto Sólido</option>
+              <option value="#FACC15">Amarelo Sólido</option>
+              <option value="#EF4444">Vermelho Sólido</option>
+              <option value="#4F46E5">Roxo/Azul Sólido</option>
             </select>
           </div>
         </div>
