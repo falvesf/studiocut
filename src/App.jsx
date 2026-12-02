@@ -389,7 +389,8 @@ export default function App() {
     setVideoInfo(data.videoInfo || null);
     setDuration(Number(data.duration) || 0);
     setCurrentTime(0);
-    setMediaList(Array.isArray(data.mediaList) ? data.mediaList : []);
+    const isExternalMedia = (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '');
+    setMediaList(Array.isArray(data.mediaList) ? data.mediaList.filter(isExternalMedia) : []);
     setTracks(
       Array.isArray(data.tracks) && data.tracks.length > 0
         ? data.tracks
@@ -727,7 +728,7 @@ export default function App() {
       .then(res => res.json())
       .then(data => {
         if (data.success && data.media) {
-          setMediaList(data.media);
+          setMediaList(data.media.filter(m => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')));
         }
       })
       .catch(err => console.error('Erro ao listar mídias:', err));

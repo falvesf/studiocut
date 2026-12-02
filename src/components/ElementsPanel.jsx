@@ -87,13 +87,16 @@ export default function ElementsPanel({
       shapeConfig: nextCfg
     } : c));
 
+    const overwriteMatch = String(selectedShapeClip.videoUrl || '').match(/\/elements\/([^?#]+)/);
+    const overwriteFilename = overwriteMatch ? decodeURIComponent(overwriteMatch[1]) : null;
+
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(async () => {
       try {
         const res = await fetch('/api/elements/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dataUrl, name: clipName })
+          body: JSON.stringify({ dataUrl, name: clipName, overwriteFilename })
         });
         if (!res.ok) return;
         const data = await res.json();

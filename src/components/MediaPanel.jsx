@@ -271,6 +271,10 @@ export default function MediaPanel({
     );
   };
 
+  const externalMediaList = mediaList.filter(
+    (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
+  );
+
   return (
     <div className="space-y-4 text-xs">
       <div className="flex items-center justify-between">
@@ -297,7 +301,7 @@ export default function MediaPanel({
           }`}
         >
           <FolderPlus className="w-3.5 h-3.5" />
-          Do Projeto ({mediaList.length})
+          Do Projeto ({externalMediaList.length})
         </button>
         <button
           type="button"
@@ -323,7 +327,11 @@ export default function MediaPanel({
               { id: 'video', label: 'Vídeos', icon: Film }
             ].map((t) => {
               const Icon = t.icon;
-              return (
+              const externalMediaList = mediaList.filter(
+    (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
+  );
+
+  return (
                 <button
                   key={t.id}
                   type="button"
@@ -486,7 +494,11 @@ export default function MediaPanel({
                 const isPixabay = String(item.source || '').toLowerCase().includes('pixabay');
 
                 if (stockType === 'audio') {
-                  return (
+                  const externalMediaList = mediaList.filter(
+    (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
+  );
+
+  return (
                     <div
                       key={item.id}
                       className="col-span-2 relative bg-slate-900/90 border border-slate-800 hover:border-cyan-500/40 rounded-xl p-2 flex flex-col gap-1.5 overflow-hidden transition"
@@ -571,7 +583,11 @@ export default function MediaPanel({
                   );
                 }
 
-                return (
+                const externalMediaList = mediaList.filter(
+    (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
+  );
+
+  return (
                   <div
                     key={item.id}
                     className="group relative bg-slate-900/90 border border-slate-800 hover:border-cyan-500/60 rounded-xl overflow-hidden flex flex-col transition"
@@ -733,12 +749,12 @@ export default function MediaPanel({
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="font-bold text-slate-300 block text-[11px]">
-            Arquivos Disponíveis ({mediaList.length})
+            Arquivos Disponíveis ({externalMediaList.length})
           </span>
           <span className="text-[10px] text-slate-500">Clique para adicionar às camadas</span>
         </div>
 
-        {mediaList.length === 0 ? (
+        {externalMediaList.length === 0 ? (
           <div className="p-6 text-center text-slate-500 border border-slate-800 rounded-xl bg-slate-900/40">
             Nenhuma mídia no projeto. Importe arquivos acima para usar em camadas ou na timeline.
           </div>
@@ -756,7 +772,7 @@ export default function MediaPanel({
               onEnded={() => setLocalPlayingId(null)}
             />
             <div className="grid grid-cols-2 gap-2 max-h-[500px] overflow-y-auto pr-1">
-              {mediaList.map((item) => {
+              {externalMediaList.map((item) => {
                 const isBgActive = backgroundLayer?.path === item.path;
                 const isLogoActive = logoOverlay?.enabled && logoOverlay?.path === item.path;
                 const isAudioActive = audioTrack?.path === item.path;
@@ -764,7 +780,11 @@ export default function MediaPanel({
                 const progressPct = localProgressMap[item.id] || 0;
 
                 if (item.type === 'audio') {
-                  return (
+                  const externalMediaList = mediaList.filter(
+    (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
+  );
+
+  return (
                     <div
                       key={item.id || item.filename}
                       className="col-span-2 relative bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 rounded-xl p-2 flex flex-col gap-1.5 overflow-hidden transition"
@@ -820,7 +840,11 @@ export default function MediaPanel({
                   );
                 }
 
-                return (
+                const externalMediaList = mediaList.filter(
+    (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
+  );
+
+  return (
                   <div
                     key={item.id || item.filename}
                     className="group relative bg-slate-900/90 border border-slate-800 hover:border-indigo-500/60 rounded-xl overflow-hidden flex flex-col transition"

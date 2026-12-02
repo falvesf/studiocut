@@ -181,7 +181,7 @@ app.get('/api/media', async (req, res) => {
           continue;
         }
         // Skip internal generated objects/wallpapers/emojis if any legacy ones are in UPLOADS_DIR
-        if (/^(Wallpaper_|Emoji_|Objeto_)/i.test(f)) {
+        if (/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(f)) {
           continue;
         }
 
@@ -995,7 +995,7 @@ app.delete('/api/projects/:id', (req, res) => {
 // Save generated vector shape / emoji / wallpaper PNG to ELEMENTS_DIR (kept separate from external Media Pool)
 app.post('/api/elements/save', (req, res) => {
   try {
-    const { dataUrl, name = 'objeto' } = req.body || {};
+    const { dataUrl, name = 'objeto', overwriteFilename = null } = req.body || {};
     if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) {
       return res.status(400).json({ error: 'Imagem PNG inválida.' });
     }
@@ -1004,14 +1004,17 @@ app.post('/api/elements/save', (req, res) => {
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 32) || 'objeto';
-    const filename = `${safeName}_${Date.now()}.png`;
+    const cleanOverwrite = overwriteFilename ? path.basename(String(overwriteFilename)) : '';
+    const filename = (cleanOverwrite && /^[a-zA-Z0-9_.-]+\.png$/i.test(cleanOverwrite))
+      ? cleanOverwrite
+      : `${safeName}_${Date.now()}.png`;
     const filePath = path.join(ELEMENTS_DIR, filename);
     fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
     res.json({
       success: true,
       filename,
       path: filePath,
-      url: `/elements/${encodeURIComponent(filename)}`
+      url: `/elements/${encodeURIComponent(filename)}?v=${Date.now()}`
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
