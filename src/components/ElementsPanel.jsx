@@ -8,14 +8,16 @@ export default function ElementsPanel({
   onInsertWallpaper
 }) {
   const { showAlert } = useDialog();
-  const [fillColor, setFillColor] = useState('#0E7490');
+  const [fillColor, setFillColor] = useState('#0A4A8F');
   const [fillColor2, setFillColor2] = useState('#2563EB');
+  const [solidColor, setSolidColor] = useState(false);
   const [borderColor, setBorderColor] = useState('#FFFFFF');
-  const [borderWidth, setBorderWidth] = useState(6);
+  const [borderWidth, setBorderWidth] = useState(0);
   const [opacity, setOpacity] = useState(100);
   const [isSaving, setIsSaving] = useState(false);
 
   const shapesList = [
+    { id: 'pill', label: 'Pílula / Tag', w: 800, h: 200 },
     { id: 'rounded', label: 'Ret. Arredondado', w: 600, h: 420 },
     { id: 'rect', label: 'Retângulo', w: 600, h: 420 },
     { id: 'circle', label: 'Círculo', w: 500, h: 500 },
@@ -86,16 +88,31 @@ export default function ElementsPanel({
 
       {/* Style customization for Shapes */}
       <div className="bg-slate-900/90 p-3 rounded-xl border border-slate-800 space-y-2.5">
-        <span className="font-bold text-slate-200 text-[11px] block">Personalizar Cores & Borda das Formas</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-bold text-slate-200 text-[11px]">Personalizar Cores & Borda</span>
+          <button
+            type="button"
+            onClick={() => setSolidColor(prev => !prev)}
+            className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition ${
+              solidColor
+                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+            }`}
+          >
+            {solidColor ? 'Cor Única' : 'Degradê (2 Cores)'}
+          </button>
+        </div>
         <div className="grid grid-cols-3 gap-2">
           <label className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
-            <span>Cor 1</span>
+            <span>{solidColor ? 'Cor' : 'Cor 1'}</span>
             <input type="color" value={fillColor} onChange={(e) => setFillColor(e.target.value)} className="w-5 h-4 bg-transparent border-0 cursor-pointer" />
           </label>
-          <label className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
-            <span>Cor 2</span>
-            <input type="color" value={fillColor2} onChange={(e) => setFillColor2(e.target.value)} className="w-5 h-4 bg-transparent border-0 cursor-pointer" />
-          </label>
+          {!solidColor && (
+            <label className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
+              <span>Cor 2</span>
+              <input type="color" value={fillColor2} onChange={(e) => setFillColor2(e.target.value)} className="w-5 h-4 bg-transparent border-0 cursor-pointer" />
+            </label>
+          )}
           <label className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
             <span>Borda</span>
             <input type="color" value={borderColor} onChange={(e) => setBorderColor(e.target.value)} className="w-5 h-4 bg-transparent border-0 cursor-pointer" />
@@ -135,7 +152,7 @@ export default function ElementsPanel({
                 kind: 'shape',
                 shape: s.id,
                 fillColor,
-                fillColor2,
+                fillColor2: solidColor ? fillColor : fillColor2,
                 borderColor,
                 borderWidth,
                 opacity: opacity / 100,

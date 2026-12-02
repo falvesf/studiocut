@@ -207,6 +207,8 @@ function OverlayVideoLayer({
   const ovLocalTime = Math.max(0, currentTime - (clip.timelineStart !== undefined ? clip.timelineStart : (clip.start || 0)));
   const ovDur = Math.max(0.1, ((clip.end || 5) - (clip.start || 0)) / (clip.speed || 1.0));
   const scaleRatio = evaluateKeyframes(clip.keyframes?.scale, ovLocalTime, clip.scale || 100) / 100;
+  const ovScaleX = clip.scaleX !== undefined ? clip.scaleX : 1;
+  const ovScaleY = clip.scaleY !== undefined ? clip.scaleY : 1;
   const transX = evaluateKeyframes(clip.keyframes?.posX, ovLocalTime, clip.posX || 0);
   const transY = evaluateKeyframes(clip.keyframes?.posY, ovLocalTime, clip.posY || 0);
 
@@ -275,7 +277,7 @@ function OverlayVideoLayer({
         style={{
           zIndex,
           opacity: animOpacity,
-          transform: `translate(${transX + animTx}%, ${transY + animTy}%) scale(${scaleRatio * animScale})`
+          transform: `translate(${transX + animTx}%, ${transY + animTy}%) scale(${scaleRatio * animScale * ovScaleX}, ${scaleRatio * animScale * ovScaleY})`
         }}
         className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
       >
@@ -323,20 +325,22 @@ function OverlayVideoLayer({
           )}
           {isSelected && !isPlaying && (
             <>
-              {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
+              {['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map(corner => {
                 const posCls =
                   corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
                     corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
                       corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
-                        corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
-                          corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                            '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                        corner === 'w' ? 'top-1/2 -left-1.5 -translate-y-1/2 cursor-ew-resize' :
+                          corner === 'e' ? 'top-1/2 -right-1.5 -translate-y-1/2 cursor-ew-resize' :
+                            corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                              corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                                '-bottom-1.5 -right-1.5 cursor-nwse-resize';
                 return (
                   <div
                     key={corner}
                     onPointerDown={(e) => onResizeStart(e, clip, corner)}
                     className={`absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md z-30`}
-                    title="Arraste para redimensionar"
+                    title={corner === 'w' || corner === 'e' ? 'Arraste para ajustar largura' : corner === 'n' || corner === 's' ? 'Arraste para ajustar altura' : 'Arraste para redimensionar'}
                   />
                 );
               })}
@@ -640,6 +644,8 @@ export default function Player({
       ? Math.max(0, currentTime - (activeClip.timelineStart !== undefined ? activeClip.timelineStart : (activeClip.start || 0)))
       : 0;
     const scaleRatio = evaluateKeyframes(activeClip?.keyframes?.scale, activeClipLocalTime, activeClip?.scale || 100) / 100;
+    const activeScaleX = activeClip?.scaleX !== undefined ? activeClip.scaleX : 1;
+    const activeScaleY = activeClip?.scaleY !== undefined ? activeClip.scaleY : 1;
     const transX = evaluateKeyframes(activeClip?.keyframes?.posX, activeClipLocalTime, activeClip?.posX || 0);
     const transY = evaluateKeyframes(activeClip?.keyframes?.posY, activeClipLocalTime, activeClip?.posY || 0);
 
@@ -696,17 +702,30 @@ export default function Player({
       const startX = e.clientX;
       const startY = e.clientY;
       const origScale = targetClip.scale || 100;
+      const origScaleX = targetClip.scaleX !== undefined ? targetClip.scaleX : 1;
+      const origScaleY = targetClip.scaleY !== undefined ? targetClip.scaleY : 1;
       const dirX = corner.includes('e') ? 1 : corner.includes('w') ? -1 : 0;
       const dirY = corner.includes('s') ? 1 : corner.includes('n') ? -1 : 0;
 
       const onMove = (ev) => {
         const dx = (ev.clientX - startX) * dirX;
         const dy = (ev.clientY - startY) * dirY;
-        const factor = (dirX !== 0 && dirY !== 0) ? 100 : 140;
-        const deltaPct = ((dx / rect.width) + (dy / rect.height)) * factor;
-        const newScale = Math.max(15, Math.min(800, Math.round(origScale + deltaPct)));
-        setClips(prev => prev.map(c => c.id === targetClip.id ? { ...c, scale: newScale } : c));
-        setTransformHud(`Escala: ${newScale}%`);
+        if (dirX !== 0 && dirY === 0) {
+          const deltaX = (dx / rect.width) * 2.2;
+          const newScaleX = Math.max(0.15, Math.min(4.0, Number((origScaleX + deltaX).toFixed(2))));
+          setClips(prev => prev.map(c => c.id === targetClip.id ? { ...c, scaleX: newScaleX } : c));
+          setTransformHud(`Largura: ${Math.round(newScaleX * 100)}%`);
+        } else if (dirY !== 0 && dirX === 0) {
+          const deltaY = (dy / rect.height) * 2.2;
+          const newScaleY = Math.max(0.15, Math.min(4.0, Number((origScaleY + deltaY).toFixed(2))));
+          setClips(prev => prev.map(c => c.id === targetClip.id ? { ...c, scaleY: newScaleY } : c));
+          setTransformHud(`Altura: ${Math.round(newScaleY * 100)}%`);
+        } else {
+          const deltaPct = ((dx / rect.width) + (dy / rect.height)) * 100;
+          const newScale = Math.max(5, Math.min(800, Math.round(origScale + deltaPct)));
+          setClips(prev => prev.map(c => c.id === targetClip.id ? { ...c, scale: newScale } : c));
+          setTransformHud(`Escala: ${newScale}%`);
+        }
       };
 
       const onUp = () => {
@@ -770,7 +789,7 @@ export default function Player({
         const dx = (ev.clientX - startX) * dirX;
         const dy = (ev.clientY - startY) * dirY;
         const delta = (dx + dy) * 0.25;
-        const newSize = Math.max(12, Math.min(96, Math.round(origFontSize + delta)));
+        const newSize = Math.max(6, Math.min(96, Math.round(origFontSize + delta)));
         setSubtitleStyle(prev => ({ ...prev, fontSize: newSize }));
         setTransformHud(`Fonte: ${newSize}px`);
       };
@@ -1113,7 +1132,7 @@ export default function Player({
                   <div
                     onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
                     style={{
-                      transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale})`,
+                      transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale * activeScaleX}, ${scaleRatio * trScale * activeScaleY})`,
                       opacity: trOpacity,
                       clipPath: trClipPath,
                       transition: trIsActive ? 'none' : 'transform 0.05s ease-out',
@@ -1145,7 +1164,7 @@ export default function Player({
                   ref={videoRef}
                   src={!isImageClip(activeClip) ? (activeClip?.videoUrl || videoUrl) : undefined}
                   style={{
-                    transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale})`,
+                    transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale * activeScaleX}, ${scaleRatio * trScale * activeScaleY})`,
                     opacity: (() => {
                       const isExtractedOrMuted = muteOriginal || activeClipTrack?.muted === true || activeClip?.muted === true || activeClip?.audioExtracted === true;
                       if (!activeClip || !isExtractedOrMuted) return trOpacity;
@@ -1200,7 +1219,7 @@ export default function Player({
                   return (
                     <div
                       style={{
-                        transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio})`,
+                        transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio * activeScaleX}, ${scaleRatio * activeScaleY})`,
                         zIndex: 11
                       }}
                       className="absolute inset-0 flex items-center justify-center pointer-events-none"
@@ -1219,20 +1238,22 @@ export default function Player({
                         }
                         className="relative pointer-events-none ring-2 ring-cyan-400/90 shadow-[0_0_20px_rgba(34,211,238,0.25)]"
                       >
-                        {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
+                        {['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map(corner => {
                           const posCls =
                             corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
                               corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
                                 corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
-                                  corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
-                                    corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                                      '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                                  corner === 'w' ? 'top-1/2 -left-1.5 -translate-y-1/2 cursor-ew-resize' :
+                                    corner === 'e' ? 'top-1/2 -right-1.5 -translate-y-1/2 cursor-ew-resize' :
+                                      corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                                        corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                                          '-bottom-1.5 -right-1.5 cursor-nwse-resize';
                           return (
                             <div
                               key={corner}
                               onPointerDown={(e) => handleStageClipResizeStart(e, activeClip, corner)}
                               className={`pointer-events-auto absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md`}
-                              title="Arraste para redimensionar"
+                              title={corner === 'w' || corner === 'e' ? 'Arraste para ajustar largura' : corner === 'n' || corner === 's' ? 'Arraste para ajustar altura' : 'Arraste para redimensionar'}
                             />
                           );
                         })}
@@ -1452,7 +1473,7 @@ export default function Player({
                       }}
                     >
                     <div
-                      className={`text-center px-3 py-1 rounded-lg whitespace-pre ${
+                      className={`text-center px-3 py-1 ${hasBg ? 'rounded-full' : 'rounded-lg'} whitespace-pre ${
                         (subtitleStyle.bold ?? true) ? 'font-extrabold' : 'font-medium'
                       } ${(subtitleStyle.uppercase ?? true) ? 'uppercase' : ''}`}
                       style={{

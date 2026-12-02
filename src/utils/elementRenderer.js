@@ -86,6 +86,9 @@ export function renderElementToDataUrl(config) {
   } else if (shape === 'rounded') {
     const r = Math.min(w, h) * 0.16;
     ctx.roundRect(pad, pad, w, h, r);
+  } else if (shape === 'pill') {
+    const r = Math.min(w, h) / 2;
+    ctx.roundRect(pad, pad, w, h, r);
   } else if (shape === 'circle') {
     ctx.ellipse(width / 2, height / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
   } else if (shape === 'triangle') {

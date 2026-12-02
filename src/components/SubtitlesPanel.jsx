@@ -296,8 +296,8 @@ export default function SubtitlesPanel({
             </div>
             <input
               type="range"
-              min="16"
-              max="64"
+              min="6"
+              max="72"
               step="1"
               value={subtitleStyle.fontSize || 24}
               onChange={(e) => setSubtitleStyle(prev => ({ ...prev, fontSize: parseInt(e.target.value) }))}
@@ -332,22 +332,42 @@ export default function SubtitlesPanel({
               className="w-6 h-5 bg-transparent border-0 cursor-pointer"
             />
           </label>
-          <div className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300">
+          <div className="flex items-center justify-between gap-1.5 bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-700 text-[11px] text-slate-300">
             <span>Fundo</span>
-            <select
-              value={subtitleStyle.bgColor || 'none'}
-              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, bgColor: e.target.value }))}
-              className="bg-slate-900 text-slate-200 px-1.5 py-0.5 rounded border border-slate-700 text-[10px]"
-            >
-              <option value="none">Sem fundo</option>
-              <option value="gradient-blue">Degradê Azul → Transp.</option>
-              <option value="gradient-dark">Degradê Escuro → Transp.</option>
-              <option value="gradient-purple">Degradê Roxo → Transp.</option>
-              <option value="#000000">Preto Sólido</option>
-              <option value="#FACC15">Amarelo Sólido</option>
-              <option value="#EF4444">Vermelho Sólido</option>
-              <option value="#4F46E5">Roxo/Azul Sólido</option>
-            </select>
+            <div className="flex items-center gap-1 min-w-0">
+              <select
+                value={subtitleStyle.bgColor || 'none'}
+                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, bgColor: e.target.value }))}
+                className="bg-slate-900 text-slate-200 px-1.5 py-0.5 rounded border border-slate-700 text-[10px] max-w-[105px]"
+              >
+                <option value="none">Sem fundo</option>
+                <option value="gradient-blue">Degradê Azul</option>
+                <option value="gradient-dark">Degradê Escuro</option>
+                <option value="gradient-purple">Degradê Roxo</option>
+                <option value="#0A4A8F">Azul Marinho</option>
+                <option value="#000000">Preto Sólido</option>
+                <option value="#FACC15">Amarelo Sólido</option>
+                <option value="#EF4444">Vermelho Sólido</option>
+                <option value="#4F46E5">Roxo/Azul Sólido</option>
+                {subtitleStyle.bgColor &&
+                  subtitleStyle.bgColor !== 'none' &&
+                  !subtitleStyle.bgColor.startsWith('gradient-') &&
+                  !['#0A4A8F', '#000000', '#FACC15', '#EF4444', '#4F46E5'].includes(subtitleStyle.bgColor) && (
+                    <option value={subtitleStyle.bgColor}>Cor Custom</option>
+                  )}
+              </select>
+              <input
+                type="color"
+                value={
+                  subtitleStyle.bgColor && subtitleStyle.bgColor.startsWith('#')
+                    ? subtitleStyle.bgColor
+                    : '#0A4A8F'
+                }
+                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, bgColor: e.target.value }))}
+                className="w-5 h-5 bg-transparent border-0 cursor-pointer shrink-0"
+                title="Escolher qualquer cor de fundo para o texto"
+              />
+            </div>
           </div>
         </div>
 

@@ -67,7 +67,7 @@ export default function TransformPanel({
   };
 
   const handleReset = () => {
-    updateSelectedClip({ scale: 100, posX: 0, posY: 0, blurBg: false, borderWidth: 0, shadowEnabled: false });
+    updateSelectedClip({ scale: 100, scaleX: 1, scaleY: 1, posX: 0, posY: 0, blurBg: false, borderWidth: 0, shadowEnabled: false });
   };
 
   const handleCenter = () => {
@@ -277,10 +277,10 @@ export default function TransformPanel({
             <div className="flex items-center gap-1 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700">
               <input
                 type="number"
-                min="20"
+                min="5"
                 max="800"
                 value={currentScale}
-                onChange={(e) => updatePropWithKeyframe('scale', Math.max(20, Math.min(800, parseInt(e.target.value) || 100)))}
+                onChange={(e) => updatePropWithKeyframe('scale', Math.max(5, Math.min(800, parseInt(e.target.value) || 100)))}
                 className="w-12 bg-transparent text-right font-mono text-indigo-300 font-bold focus:outline-none"
               />
               <span className="font-mono text-indigo-400 font-bold">%</span>

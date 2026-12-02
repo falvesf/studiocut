@@ -1044,6 +1044,8 @@ export function executeRender({
         const ovStart = Math.max(0, Number(ov.timelineStart) || 0);
         const ovEnd = ovStart + ovDur;
         const ovScale = (ov.scale || 100) / 100;
+        const ovScaleX = ov.scaleX !== undefined ? Number(ov.scaleX) : 1;
+        const ovScaleY = ov.scaleY !== undefined ? Number(ov.scaleY) : 1;
         const ovPosX = (ov.posX || 0) / 100;
         const ovPosY = (ov.posY || 0) / 100;
         const ovLabel = `ov_v${oIdx}`;
@@ -1057,9 +1059,12 @@ export function executeRender({
           : `trim=start=${ov.start}:end=${ov.end},setpts=PTS-STARTPTS`;
         if (!ovIsImg && speed !== 1.0) ovFilters += `,setpts=(1/${speed})*PTS`;
         if (canvasW > 0 && canvasH > 0) {
-          ovFilters += `,scale=w='if(gt(a,${canvasW}/${canvasH}),max(16,round(${canvasW}*${ovScale}/2)*2),-2)':h='if(gt(a,${canvasW}/${canvasH}),-2,max(16,round(${canvasH}*${ovScale}/2)*2))':flags=lanczos`;
+          ovFilters += `,scale=w='if(gt(a,${canvasW}/${canvasH}),max(8,round(${canvasW}*${ovScale}/2)*2),-2)':h='if(gt(a,${canvasW}/${canvasH}),-2,max(8,round(${canvasH}*${ovScale}/2)*2))':flags=lanczos`;
+          if (ovScaleX !== 1 || ovScaleY !== 1) {
+            ovFilters += `,scale=w='max(8,round(iw*${ovScaleX}/2)*2)':h='max(8,round(ih*${ovScaleY}/2)*2)':flags=lanczos`;
+          }
         } else {
-          ovFilters += `,scale=max(16\\,round(iw*${ovScale}/2)*2):max(16\\,round(ih*${ovScale}/2)*2):flags=lanczos`;
+          ovFilters += `,scale=max(8\\,round(iw*${ovScale}*${ovScaleX}/2)*2):max(8\\,round(ih*${ovScale}*${ovScaleY}/2)*2):flags=lanczos`;
         }
         if (ovBw > 0) {
           ovFilters += `,pad=iw+${ovBw * 2}:ih+${ovBw * 2}:${ovBw}:${ovBw}:${ovBorderCol}`;
