@@ -255,9 +255,9 @@ function OverlayVideoLayer({
           ) : (
             <video
               src={clip.videoUrl}
+              data-sync-play="true"
               muted
               loop
-              autoPlay
               playsInline
               className="w-full h-full object-cover scale-110 brightness-75"
               style={{ filter: `blur(${clip.blurAmount ?? 25}px)` }}
@@ -266,7 +266,7 @@ function OverlayVideoLayer({
         </div>
       )}
       <div
-        onPointerDown={(e) => onPointerDown(e, clip)}
+        onPointerDown={(e) => onPointerDown(e, clip, true)}
         style={{
           zIndex,
           opacity: animOpacity,
@@ -494,12 +494,25 @@ export default function Player({
 
         if (isPlaying && videoRef.current.paused) {
           videoRef.current.play().catch(() => { });
+        } else if (!isPlaying && !videoRef.current.paused) {
+          videoRef.current.pause();
         }
       } else {
         // In gap between clips
-        if (isPlaying && !videoRef.current.paused) {
+        if (!videoRef.current.paused) {
           videoRef.current.pause();
         }
+      }
+
+      // Sync any background / blurBg video elements with isPlaying state
+      if (videoStageRef.current) {
+        videoStageRef.current.querySelectorAll('video[data-sync-play="true"]').forEach(el => {
+          if (isPlaying && el.paused) {
+            el.play().catch(() => {});
+          } else if (!isPlaying && !el.paused) {
+            el.pause();
+          }
+        });
       }
     }, [currentTime, isPlaying, activeClip?.id, activeClip?.videoUrl, activeClip?.muted, activeClip?.audioExtracted, activeClip?.volume, activeClip?.fadeIn, activeClip?.fadeOut, muteOriginal]);
 
@@ -593,7 +606,7 @@ export default function Player({
     const transY = evaluateKeyframes(activeClip?.keyframes?.posY, activeClipLocalTime, activeClip?.posY || 0);
 
     // Interactive drag & resize handlers directly on the Player canvas
-    const handleStageClipPointerDown = (e, targetClip) => {
+    const handleStageClipPointerDown = (e, targetClip, isOverlay = false) => {
       if (e.button !== 0 || !targetClip) return;
       e.stopPropagation();
 
@@ -622,7 +635,7 @@ export default function Player({
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         setTransformHud(null);
-        if (!moved) {
+        if (!moved && !isOverlay) {
           togglePlay();
         }
       };
@@ -1013,7 +1026,7 @@ export default function Player({
                 {(activeBgClip ? activeBgClip.clipType === 'video' : backgroundLayer?.type === 'video') ? (
                   <video
                     src={activeBgClip?.videoUrl || backgroundLayer.url}
-                    autoPlay
+                    data-sync-play="true"
                     loop
                     muted
                     playsInline
@@ -1044,9 +1057,9 @@ export default function Player({
                     ) : (
                       <video
                         src={activeClip.videoUrl || videoUrl}
+                        data-sync-play="true"
                         muted
                         loop
-                        autoPlay
                         playsInline
                         className="w-full h-full object-cover scale-110 brightness-75"
                         style={{ filter: `blur(${activeClip.blurAmount ?? 25}px)` }}
