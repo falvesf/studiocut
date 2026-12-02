@@ -34,6 +34,21 @@ export default function SubtitlesPanel({
   const [fontSearch, setFontSearch] = useState('');
   const [savedFontBeforeHover, setSavedFontBeforeHover] = useState(null);
 
+  const selectedSub = subtitles.find(s => s.id === selectedSubtitleId) || null;
+  const activeStyle = selectedSub ? { ...subtitleStyle, ...(selectedSub.style || {}) } : subtitleStyle;
+  const updateActiveStyle = (updater) => {
+    if (selectedSub) {
+      setSubtitles(prev => prev.map(s => {
+        if (s.id !== selectedSub.id) return s;
+        const cur = { ...subtitleStyle, ...(s.style || {}) };
+        const next = typeof updater === 'function' ? updater(cur) : { ...cur, ...updater };
+        return { ...s, style: next };
+      }));
+    } else {
+      setSubtitleStyle(updater);
+    }
+  };
+
   const stylePresets = [
     { name: 'CapCut Amarelo', color: '#FACC15', assColor: '&H0015CCFA', bgColor: 'none', outline: '#000000' },
     { name: 'Branco Clássico', color: '#FFFFFF', assColor: '&H00FFFFFF', bgColor: 'none', outline: '#000000' },
@@ -212,12 +227,12 @@ export default function SubtitlesPanel({
         <div className="grid grid-cols-2 gap-2">
           {stylePresets.map((sp) => {
             const isSelected =
-              (subtitleStyle.color || '#FACC15') === sp.color &&
-              (subtitleStyle.bgColor || 'none') === sp.bgColor;
+              (activeStyle.color || '#FACC15') === sp.color &&
+              (activeStyle.bgColor || 'none') === sp.bgColor;
             return (
               <button
                 key={sp.name}
-                onClick={() => setSubtitleStyle(prev => ({
+                onClick={() => updateActiveStyle(prev => ({
                   ...prev,
                   color: sp.color,
                   primaryColor: sp.assColor,
@@ -253,12 +268,12 @@ export default function SubtitlesPanel({
               type="button"
               onClick={() => {
                 if (!fontDropdownOpen) {
-                  setSavedFontBeforeHover(subtitleStyle.fontFamily || 'Montserrat');
+                  setSavedFontBeforeHover(activeStyle.fontFamily || 'Montserrat');
                   setFontSearch('');
                   setFontDropdownOpen(true);
                 } else {
                   if (savedFontBeforeHover) {
-                    setSubtitleStyle(prev => ({ ...prev, fontFamily: savedFontBeforeHover }));
+                    updateActiveStyle(prev => ({ ...prev, fontFamily: savedFontBeforeHover }));
                   }
                   setSavedFontBeforeHover(null);
                   setFontDropdownOpen(false);
@@ -267,8 +282,8 @@ export default function SubtitlesPanel({
               className="w-full bg-slate-800 hover:bg-slate-700/80 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px] flex items-center justify-between gap-1 cursor-pointer"
               title="Passe o mouse sobre as fontes para visualizar ao vivo no vídeo"
             >
-              <span className="truncate" style={{ fontFamily: subtitleStyle.fontFamily || 'Montserrat' }}>
-                {subtitleStyle.fontFamily || 'Montserrat'}
+              <span className="truncate" style={{ fontFamily: activeStyle.fontFamily || 'Montserrat' }}>
+                {activeStyle.fontFamily || 'Montserrat'}
               </span>
               <span className="text-[9px] text-slate-400 shrink-0">▼</span>
             </button>
@@ -279,7 +294,7 @@ export default function SubtitlesPanel({
                   className="fixed inset-0 z-40"
                   onClick={() => {
                     if (savedFontBeforeHover) {
-                      setSubtitleStyle(prev => ({ ...prev, fontFamily: savedFontBeforeHover }));
+                      updateActiveStyle(prev => ({ ...prev, fontFamily: savedFontBeforeHover }));
                     }
                     setSavedFontBeforeHover(null);
                     setFontDropdownOpen(false);
@@ -300,21 +315,21 @@ export default function SubtitlesPanel({
                     className="max-h-60 overflow-y-auto p-1 space-y-0.5"
                     onMouseLeave={() => {
                       if (savedFontBeforeHover) {
-                        setSubtitleStyle(prev => ({ ...prev, fontFamily: savedFontBeforeHover }));
+                        updateActiveStyle(prev => ({ ...prev, fontFamily: savedFontBeforeHover }));
                       }
                     }}
                   >
                     {fontFamilies
                       .filter(f => !fontSearch.trim() || f.toLowerCase().includes(fontSearch.toLowerCase()))
                       .map(f => {
-                        const isActive = (savedFontBeforeHover || subtitleStyle.fontFamily || 'Montserrat') === f;
+                        const isActive = (savedFontBeforeHover || activeStyle.fontFamily || 'Montserrat') === f;
                         return (
                           <button
                             key={f}
                             type="button"
-                            onMouseEnter={() => setSubtitleStyle(prev => ({ ...prev, fontFamily: f }))}
+                            onMouseEnter={() => updateActiveStyle(prev => ({ ...prev, fontFamily: f }))}
                             onClick={() => {
-                              setSubtitleStyle(prev => ({ ...prev, fontFamily: f }));
+                              updateActiveStyle(prev => ({ ...prev, fontFamily: f }));
                               setSavedFontBeforeHover(null);
                               setFontDropdownOpen(false);
                             }}
@@ -337,9 +352,9 @@ export default function SubtitlesPanel({
           <div className="flex items-end gap-1.5">
             <button
               type="button"
-              onClick={() => setSubtitleStyle(prev => ({ ...prev, bold: !(prev.bold ?? true) }))}
+              onClick={() => updateActiveStyle(prev => ({ ...prev, bold: !(prev.bold ?? true) }))}
               className={`flex-1 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
-                (subtitleStyle.bold ?? true)
+                (activeStyle.bold ?? true)
                   ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200'
                   : 'bg-slate-800 border-slate-700 text-slate-400'
               }`}
@@ -348,9 +363,9 @@ export default function SubtitlesPanel({
             </button>
             <button
               type="button"
-              onClick={() => setSubtitleStyle(prev => ({ ...prev, uppercase: !(prev.uppercase ?? true) }))}
+              onClick={() => updateActiveStyle(prev => ({ ...prev, uppercase: !(prev.uppercase ?? true) }))}
               className={`flex-1 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
-                (subtitleStyle.uppercase ?? true)
+                (activeStyle.uppercase ?? true)
                   ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200'
                   : 'bg-slate-800 border-slate-700 text-slate-400'
               }`}
@@ -365,30 +380,30 @@ export default function SubtitlesPanel({
           <div className="space-y-1">
             <div className="flex justify-between text-slate-400 text-[10px]">
               <span>Tamanho</span>
-              <span className="font-mono text-indigo-300 font-bold">{subtitleStyle.fontSize || 24}px</span>
+              <span className="font-mono text-indigo-300 font-bold">{activeStyle.fontSize || 24}px</span>
             </div>
             <input
               type="range"
               min="6"
               max="72"
               step="1"
-              value={subtitleStyle.fontSize || 24}
-              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, fontSize: parseInt(e.target.value) }))}
+              value={activeStyle.fontSize || 24}
+              onChange={(e) => updateActiveStyle(prev => ({ ...prev, fontSize: parseInt(e.target.value) }))}
               className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
             />
           </div>
           <div className="space-y-1">
             <div className="flex justify-between text-slate-400 text-[10px]">
               <span>Borda</span>
-              <span className="font-mono text-indigo-300 font-bold">{subtitleStyle.outlineWidth ?? 3}px</span>
+              <span className="font-mono text-indigo-300 font-bold">{activeStyle.outlineWidth ?? 3}px</span>
             </div>
             <input
               type="range"
               min="0"
               max="6"
               step="1"
-              value={subtitleStyle.outlineWidth ?? 3}
-              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, outlineWidth: parseInt(e.target.value) }))}
+              value={activeStyle.outlineWidth ?? 3}
+              onChange={(e) => updateActiveStyle(prev => ({ ...prev, outlineWidth: parseInt(e.target.value) }))}
               className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
             />
           </div>
@@ -400,8 +415,8 @@ export default function SubtitlesPanel({
             <span>Cor Texto</span>
             <input
               type="color"
-              value={subtitleStyle.color || '#FACC15'}
-              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, color: e.target.value, primaryColor: '' }))}
+              value={activeStyle.color || '#FACC15'}
+              onChange={(e) => updateActiveStyle(prev => ({ ...prev, color: e.target.value, primaryColor: '' }))}
               className="w-6 h-5 bg-transparent border-0 cursor-pointer"
             />
           </label>
@@ -409,8 +424,8 @@ export default function SubtitlesPanel({
             <span>Fundo</span>
             <div className="flex items-center gap-1 min-w-0">
               <select
-                value={subtitleStyle.bgColor || 'none'}
-                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, bgColor: e.target.value }))}
+                value={activeStyle.bgColor || 'none'}
+                onChange={(e) => updateActiveStyle(prev => ({ ...prev, bgColor: e.target.value }))}
                 className="bg-slate-900 text-slate-200 px-1.5 py-0.5 rounded border border-slate-700 text-[10px] max-w-[105px]"
               >
                 <option value="none">Sem fundo</option>
@@ -422,21 +437,21 @@ export default function SubtitlesPanel({
                 <option value="#FACC15">Amarelo Sólido</option>
                 <option value="#EF4444">Vermelho Sólido</option>
                 <option value="#4F46E5">Roxo/Azul Sólido</option>
-                {subtitleStyle.bgColor &&
-                  subtitleStyle.bgColor !== 'none' &&
-                  !subtitleStyle.bgColor.startsWith('gradient-') &&
-                  !['#0A4A8F', '#000000', '#FACC15', '#EF4444', '#4F46E5'].includes(subtitleStyle.bgColor) && (
-                    <option value={subtitleStyle.bgColor}>Cor Custom</option>
+                {activeStyle.bgColor &&
+                  activeStyle.bgColor !== 'none' &&
+                  !activeStyle.bgColor.startsWith('gradient-') &&
+                  !['#0A4A8F', '#000000', '#FACC15', '#EF4444', '#4F46E5'].includes(activeStyle.bgColor) && (
+                    <option value={activeStyle.bgColor}>Cor Custom</option>
                   )}
               </select>
               <input
                 type="color"
                 value={
-                  subtitleStyle.bgColor && subtitleStyle.bgColor.startsWith('#')
-                    ? subtitleStyle.bgColor
+                  activeStyle.bgColor && activeStyle.bgColor.startsWith('#')
+                    ? activeStyle.bgColor
                     : '#0A4A8F'
                 }
-                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, bgColor: e.target.value }))}
+                onChange={(e) => updateActiveStyle(prev => ({ ...prev, bgColor: e.target.value }))}
                 className="w-5 h-5 bg-transparent border-0 cursor-pointer shrink-0"
                 title="Escolher qualquer cor de fundo para o texto"
               />
@@ -583,9 +598,9 @@ export default function SubtitlesPanel({
                 <button
                   key={g.id}
                   type="button"
-                  onClick={() => setSubtitleStyle(prev => ({ ...prev, animGranularity: g.id }))}
+                  onClick={() => updateActiveStyle(prev => ({ ...prev, animGranularity: g.id }))}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
-                    (subtitleStyle.animGranularity || 'phrase') === g.id
+                    (activeStyle.animGranularity || 'phrase') === g.id
                       ? 'bg-purple-600 text-white shadow'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
@@ -599,8 +614,8 @@ export default function SubtitlesPanel({
             <div>
               <label className="text-[10px] text-slate-400 block mb-1">Entrada</label>
               <select
-                value={subtitleStyle.animIn || 'pop'}
-                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, animIn: e.target.value }))}
+                value={activeStyle.animIn || 'pop'}
+                onChange={(e) => updateActiveStyle(prev => ({ ...prev, animIn: e.target.value }))}
                 className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
               >
                 {animInOptions.map(opt => (
@@ -611,8 +626,8 @@ export default function SubtitlesPanel({
             <div>
               <label className="text-[10px] text-slate-400 block mb-1">Saída</label>
               <select
-                value={subtitleStyle.animOut || 'fade'}
-                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, animOut: e.target.value }))}
+                value={activeStyle.animOut || 'fade'}
+                onChange={(e) => updateActiveStyle(prev => ({ ...prev, animOut: e.target.value }))}
                 className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
               >
                 {animOutOptions.map(opt => (
@@ -625,9 +640,9 @@ export default function SubtitlesPanel({
             {(() => {
               const targetSub = subtitles.find(s => s.id === selectedSubtitleId) || subtitles[0] || null;
               const subDur = targetSub ? Math.max(0.5, (targetSub.end || 0) - (targetSub.start || 0)) : 10;
-              const bothActive = (subtitleStyle.animIn || 'pop') !== 'none' && (subtitleStyle.animOut || 'fade') !== 'none';
+              const bothActive = (activeStyle.animIn || 'pop') !== 'none' && (activeStyle.animOut || 'fade') !== 'none';
               const maxAnim = Number(Math.max(1.0, bothActive ? subDur / 2 : subDur).toFixed(2));
-              const currentAnim = Math.min(maxAnim, subtitleStyle.animDuration ?? 0.25);
+              const currentAnim = Math.min(maxAnim, activeStyle.animDuration ?? 0.25);
               return (
                 <>
                   <div className="flex justify-between text-slate-400 text-[10px]">
@@ -642,7 +657,7 @@ export default function SubtitlesPanel({
                     max={maxAnim}
                     step="0.05"
                     value={currentAnim}
-                    onChange={(e) => setSubtitleStyle(prev => ({ ...prev, animDuration: parseFloat(e.target.value) }))}
+                    onChange={(e) => updateActiveStyle(prev => ({ ...prev, animDuration: parseFloat(e.target.value) }))}
                     className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
                   />
                 </>

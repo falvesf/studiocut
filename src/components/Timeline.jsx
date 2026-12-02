@@ -1417,6 +1417,7 @@ export default function Timeline({
         id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         start: newStart,
         end: Number((newStart + dur).toFixed(3)),
+        style: orig.style ? JSON.parse(JSON.stringify(orig.style)) : undefined,
         keyframes: orig.keyframes ? JSON.parse(JSON.stringify(orig.keyframes)) : undefined
       };
       const nextSubs = [...subtitles, cloned];

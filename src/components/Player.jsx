@@ -756,15 +756,14 @@ export default function Player({
       const rect = stageEl.getBoundingClientRect();
       const startX = e.clientX;
       const startY = e.clientY;
-      const origX = targetSub.posX ?? subtitleStyle.posX ?? 0;
-      const origY = targetSub.posY ?? subtitleStyle.posY ?? 82;
+      const origX = targetSub.posX ?? targetSub.style?.posX ?? subtitleStyle.posX ?? 0;
+      const origY = targetSub.posY ?? targetSub.style?.posY ?? subtitleStyle.posY ?? 82;
 
       const onMove = (ev) => {
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
         const newX = Math.max(-50, Math.min(50, Math.round(origX + (dx / rect.width) * 100)));
         const newY = Math.max(1, Math.min(99, Math.round(origY + (dy / rect.height) * 100)));
-        setSubtitleStyle(prev => ({ ...prev, posX: newX, posY: newY }));
         setSubtitles(prev => prev.map(s => s.id === targetSub.id ? { ...s, posX: newX, posY: newY } : s));
         setTransformHud(`Texto X: ${newX}% | Y: ${newY}%`);
       };
@@ -787,7 +786,7 @@ export default function Player({
 
       const startX = e.clientX;
       const startY = e.clientY;
-      const origFontSize = subtitleStyle.fontSize || 24;
+      const origFontSize = targetSub.style?.fontSize ?? subtitleStyle.fontSize ?? 24;
       const dirX = corner.includes('e') ? 1 : corner.includes('w') ? -1 : 0;
       const dirY = corner.includes('s') ? 1 : corner.includes('n') ? -1 : 0;
 
@@ -796,7 +795,10 @@ export default function Player({
         const dy = (ev.clientY - startY) * dirY;
         const delta = (dx + dy) * 0.25;
         const newSize = Math.max(6, Math.min(96, Math.round(origFontSize + delta)));
-        setSubtitleStyle(prev => ({ ...prev, fontSize: newSize }));
+        setSubtitles(prev => prev.map(s => s.id === targetSub.id ? {
+          ...s,
+          style: { ...subtitleStyle, ...(s.style || {}), fontSize: newSize }
+        } : s));
         setTransformHud(`Fonte: ${newSize}px`);
       };
 
@@ -1360,16 +1362,17 @@ export default function Player({
 
                 {/* Subtitle Overlay Live Preview (CapCut-style + Multiple Simultaneous Texts) */}
                 {activeSubs.map((activeSub) => {
+                  const subStyle = { ...subtitleStyle, ...(activeSub.style || {}) };
                   const dur = Math.max(0.1, (activeSub.end || 0) - (activeSub.start || 0));
-                  const animIn = subtitleStyle.animIn || 'pop';
-                  const animOut = subtitleStyle.animOut || 'fade';
+                  const animIn = subStyle.animIn || 'pop';
+                  const animOut = subStyle.animOut || 'fade';
                   const maxPerSide = (animIn !== 'none' && animOut !== 'none') ? dur / 2 : dur;
-                  const animDur = Math.max(0.05, Math.min(maxPerSide, subtitleStyle.animDuration ?? 0.25));
+                  const animDur = Math.max(0.05, Math.min(maxPerSide, subStyle.animDuration ?? 0.25));
                   const elapsed = Math.max(0, currentTime - (activeSub.start || 0));
                   const remaining = Math.max(0, (activeSub.end || 0) - currentTime);
                   const inP = Math.min(1, elapsed / animDur);
                   const outP = Math.min(1, remaining / animDur);
-                  const granularity = subtitleStyle.animGranularity || 'phrase';
+                  const granularity = subStyle.animGranularity || 'phrase';
 
                   const computeAnimTransform = (pIn, pOut) => {
                     let opacity = 1;
@@ -1418,9 +1421,9 @@ export default function Player({
                     return { opacity, scale, tx, ty };
                   };
 
-                  const outlineW = subtitleStyle.outlineWidth ?? 3;
-                  const hasBg = subtitleStyle.bgColor && subtitleStyle.bgColor !== 'none';
-                  const outlineCol = subtitleStyle.outlineColor || '#000000';
+                  const outlineW = subStyle.outlineWidth ?? 3;
+                  const hasBg = subStyle.bgColor && subStyle.bgColor !== 'none';
+                  const outlineCol = subStyle.outlineColor || '#000000';
                   const textShadow = !hasBg && outlineW > 0
                     ? `0 0 ${outlineW * 2}px ${outlineCol}, -${outlineW}px -${outlineW}px 0 ${outlineCol}, ${outlineW}px -${outlineW}px 0 ${outlineCol}, -${outlineW}px ${outlineW}px 0 ${outlineCol}, ${outlineW}px ${outlineW}px 0 ${outlineCol}`
                     : 'none';
@@ -1467,8 +1470,8 @@ export default function Player({
                     });
                   };
 
-                  const subPosX = evaluateKeyframes(activeSub.keyframes?.posX, elapsed, activeSub.posX ?? subtitleStyle.posX ?? 0);
-                  const subPosY = evaluateKeyframes(activeSub.keyframes?.posY, elapsed, activeSub.posY ?? subtitleStyle.posY ?? 82);
+                  const subPosX = evaluateKeyframes(activeSub.keyframes?.posX, elapsed, activeSub.posX ?? subStyle.posX ?? 0);
+                  const subPosY = evaluateKeyframes(activeSub.keyframes?.posY, elapsed, activeSub.posY ?? subStyle.posY ?? 82);
                   const isSubSelected = selectedSubtitleId === activeSub.id && !isPlaying;
 
                   return (
@@ -1487,24 +1490,24 @@ export default function Player({
                     >
                     <div
                       className={`text-center px-3 py-1 ${hasBg ? 'rounded-xl' : 'rounded-lg'} whitespace-pre ${
-                        (subtitleStyle.bold ?? true) ? 'font-extrabold' : 'font-medium'
-                      } ${(subtitleStyle.uppercase ?? true) ? 'uppercase' : ''}`}
+                        (subStyle.bold ?? true) ? 'font-extrabold' : 'font-medium'
+                      } ${(subStyle.uppercase ?? true) ? 'uppercase' : ''}`}
                       style={{
                         width: 'max-content',
-                        fontFamily: subtitleStyle.fontFamily || 'Montserrat, sans-serif',
-                        color: subtitleStyle.color || '#FACC15',
-                        fontSize: `${subtitleStyle.fontSize || 24}px`,
+                        fontFamily: subStyle.fontFamily || 'Montserrat, sans-serif',
+                        color: subStyle.color || '#FACC15',
+                        fontSize: `${subStyle.fontSize || 24}px`,
                         background:
-                          subtitleStyle.bgColor === 'gradient-blue'
+                          subStyle.bgColor === 'gradient-blue'
                             ? 'linear-gradient(90deg, rgba(14,116,144,0.94) 0%, rgba(14,116,144,0.6) 55%, rgba(14,116,144,0) 100%)'
-                            : subtitleStyle.bgColor === 'gradient-dark'
+                            : subStyle.bgColor === 'gradient-dark'
                             ? 'linear-gradient(90deg, rgba(15,23,42,0.92) 0%, rgba(15,23,42,0.55) 55%, rgba(15,23,42,0) 100%)'
-                            : subtitleStyle.bgColor === 'gradient-purple'
+                            : subStyle.bgColor === 'gradient-purple'
                             ? 'linear-gradient(90deg, rgba(79,70,229,0.92) 0%, rgba(79,70,229,0.55) 55%, rgba(79,70,229,0) 100%)'
                             : hasBg
-                            ? subtitleStyle.bgColor
+                            ? subStyle.bgColor
                             : 'transparent',
-                        paddingRight: subtitleStyle.bgColor?.startsWith('gradient-') ? '32px' : undefined,
+                        paddingRight: subStyle.bgColor?.startsWith('gradient-') ? '32px' : undefined,
                         textShadow,
                         letterSpacing: '0.04em',
                         lineHeight: '1.2'
