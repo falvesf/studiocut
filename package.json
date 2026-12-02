@@ -43,6 +43,13 @@
       "electron/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "bin",
+        "to": "bin",
+        "filter": ["*.exe"]
+      }
+    ],
     "win": {
       "target": [
         {

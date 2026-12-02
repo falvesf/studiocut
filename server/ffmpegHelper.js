@@ -5,6 +5,7 @@ import fs from 'fs';
 function findBinaryPath(exeName, fallbackCmd) {
   const localAppData = process.env.LOCALAPPDATA || '';
   const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'bin', exeName) : '',
     path.join(process.cwd(), 'bin', exeName),
     path.join(process.cwd(), exeName),
     localAppData ? path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exeName) : '',
