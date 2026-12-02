@@ -169,6 +169,7 @@ export default function Timeline({
   const [transitionMenuClipId, setTransitionMenuClipId] = useState(null);
   const [selectedClipIds, setSelectedClipIds] = useState([]);
   const [multiDurationInput, setMultiDurationInput] = useState('3');
+  const [marqueeBox, setMarqueeBox] = useState(null);
   const isResizingTransition = useRef(false);
 
   // Compute layout: ensure each clip has a valid timelineStart
@@ -487,8 +488,10 @@ export default function Timeline({
     window.addEventListener('pointerup', onPointerUp);
   };
 
+  // Scrub playhead ONLY when clicking/dragging the top Time Ruler
   const handlePointerDown = (e) => {
     if (e.button !== 0 || isDraggingTrim.current || dragClipState) return;
+    e.stopPropagation();
     isDraggingScrubber.current = true;
     updateScrubTime(e.clientX);
 
@@ -500,6 +503,68 @@ export default function Timeline({
 
     const onPointerUp = () => {
       isDraggingScrubber.current = false;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  };
+
+  // Marquee rectangle selection when dragging in empty track space (does NOT move playhead needle)
+  const handleMarqueeStart = (e) => {
+    if (e.button !== 0 || isDraggingTrim.current || dragClipState || isDraggingScrubber.current) return;
+    const contentEl = timelineContentRef.current;
+    if (!contentEl) return;
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const additive = e.ctrlKey || e.metaKey || e.shiftKey;
+    const baseSelection = additive ? [...selectedClipIds] : [];
+    let moved = false;
+
+    const onPointerMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true;
+
+      const selL = Math.min(startX, ev.clientX);
+      const selR = Math.max(startX, ev.clientX);
+      const selT = Math.min(startY, ev.clientY);
+      const selB = Math.max(startY, ev.clientY);
+
+      const cRect = contentEl.getBoundingClientRect();
+      setMarqueeBox({
+        left: selL - cRect.left,
+        top: selT - cRect.top,
+        width: Math.max(2, selR - selL),
+        height: Math.max(2, selB - selT)
+      });
+
+      const hitIds = [];
+      contentEl.querySelectorAll('[data-clip-id]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.left < selR && r.right > selL && r.top < selB && r.bottom > selT) {
+          const cid = el.getAttribute('data-clip-id');
+          if (cid) hitIds.push(cid);
+        }
+      });
+
+      const merged = additive ? Array.from(new Set([...baseSelection, ...hitIds])) : hitIds;
+      setSelectedClipIds(merged);
+      if (merged.length > 0) {
+        setSelectedAudioClipId(null);
+        setSelectedSubtitleId(null);
+        setSelectedClipId(merged[0]);
+      }
+    };
+
+    const onPointerUp = () => {
+      setMarqueeBox(null);
+      if (!moved && !additive) {
+        setSelectedClipIds([]);
+      }
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };
@@ -2074,7 +2139,7 @@ export default function Timeline({
         {/* Right Area: Time Ruler & Track Lanes */}
         <div
           ref={trackAreaRef}
-          onPointerDown={handlePointerDown}
+          onPointerDown={handleMarqueeStart}
           onWheel={handleTimelineWheel}
           onScroll={(e) => {
             if (isSyncingScrollRef.current || !leftHeadersRef.current) return;
@@ -2082,7 +2147,7 @@ export default function Timeline({
             leftHeadersRef.current.scrollTop = e.currentTarget.scrollTop;
             requestAnimationFrame(() => { isSyncingScrollRef.current = false; });
           }}
-          className="relative flex-1 flex flex-col bg-[#07090f] overflow-x-auto cursor-ew-resize select-none overflow-y-auto"
+          className="relative flex-1 flex flex-col bg-[#07090f] overflow-x-auto cursor-default select-none overflow-y-auto"
         >
           {/* Zoomable Content Canvas */}
           <div
@@ -2093,8 +2158,24 @@ export default function Timeline({
             }}
             className="relative flex-1 flex flex-col min-h-full h-max"
           >
-          {/* Time Ruler (Sticky Top - always visible on vertical scroll) */}
-          <div className="sticky top-0 z-30 h-6 border-b border-slate-800/80 relative font-mono text-[9px] text-slate-500 select-none bg-[#090b12] shrink-0 overflow-hidden">
+          {/* Marquee Selection Rectangle */}
+          {marqueeBox && (
+            <div
+              style={{
+                left: `${marqueeBox.left}px`,
+                top: `${marqueeBox.top}px`,
+                width: `${marqueeBox.width}px`,
+                height: `${marqueeBox.height}px`
+              }}
+              className="absolute border border-cyan-400 bg-cyan-500/15 rounded-sm pointer-events-none z-50 shadow-[0_0_12px_rgba(34,211,238,0.25)]"
+            />
+          )}
+          {/* Time Ruler (Sticky Top - Scrub playhead ONLY here) */}
+          <div
+            onPointerDown={handlePointerDown}
+            className="sticky top-0 z-30 h-6 border-b border-slate-800/80 relative font-mono text-[9px] text-slate-500 select-none bg-[#090b12] shrink-0 overflow-hidden cursor-ew-resize"
+            title="Clique ou arraste na régua de tempo para mover a agulha"
+          >
             {tickTimes.map((t, idx) => {
               const leftPct = (t / timelineViewDuration) * 100;
               return (
@@ -2309,6 +2390,7 @@ export default function Timeline({
 
                         {/* Clip Block: Click/Drag Body moves position in time & between tracks */}
                         <div
+                          data-clip-id={clip.id}
                           onPointerDown={(e) => handleClipDragStart(e, clip)}
                           className={`group absolute top-0 bottom-0 rounded-md flex items-center justify-between transition pointer-events-auto cursor-grab active:cursor-grabbing ${
                             isBeingDragged
