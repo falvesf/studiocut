@@ -196,19 +196,33 @@ export default function Timeline({
     tracksClipsMap[c.trackId].push(c);
   });
 
-  // Total project duration
+  // Total project duration (including video, audio, and text tracks)
   const maxClipEnd = clipsWithTimeline.length > 0
     ? Math.max(...clipsWithTimeline.map(c => c.timelineEnd))
     : 0;
+  const maxAudioEnd = audioClips.length > 0
+    ? Math.max(...audioClips.map(ac => {
+        const aDur = Math.max(0.1, ((ac.end || ac.duration || 0) - (ac.start || 0)) / (ac.speed || 1));
+        return (ac.timelineStart || 0) + aDur;
+      }))
+    : 0;
+  const maxSubEnd = subtitles.length > 0
+    ? Math.max(...subtitles.map(s => Number(s.end) || 0))
+    : 0;
+  const contentDuration = Math.max(maxClipEnd, maxAudioEnd, maxSubEnd);
   // Real project duration (length of all clips combined)
   const projectDuration = maxClipEnd;
 
-  // Base visible horizon for timeline canvas (CapCut default is ~120s / 2 minutes)
+  // Base visible horizon for timeline canvas at 100% zoom
   const MIN_TIMELINE_SPAN = 120; // 2 minutes minimum visible track canvas
-  const timelineViewDuration = Math.max(
+  const baseTimelineDuration = Math.max(
     MIN_TIMELINE_SPAN,
-    projectDuration > 0 ? projectDuration * 1.15 : MIN_TIMELINE_SPAN
+    contentDuration > 0 ? contentDuration * 1.15 : MIN_TIMELINE_SPAN
   );
+  // Zoom < 1.0 expands the visible time span on screen (e.g. 50% shows 2x more time, 10% shows 10x more time)
+  const timelineViewDuration = zoomLevel < 1.0
+    ? baseTimelineDuration / Math.max(0.1, zoomLevel)
+    : baseTimelineDuration;
 
   const selectedClip = clipsWithTimeline.find(c => c.id === selectedClipId) || null;
 
@@ -1115,22 +1129,22 @@ export default function Timeline({
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
       const zoomDelta = e.deltaY < 0 ? 0.25 : -0.25;
-      setZoomLevel(prev => Math.max(0.5, Math.min(6.0, +(prev + zoomDelta).toFixed(2))));
+      setZoomLevel(prev => Math.max(0.1, Math.min(6.0, +(prev + zoomDelta).toFixed(2))));
     }
   };
 
   // Fit to screen handler (like CapCut desktop "Ajustar à tela")
   const handleFitToScreen = () => {
-    if (projectDuration <= 0) {
+    if (contentDuration <= 0) {
       setZoomLevel(1.0);
       return;
     }
-    const targetZoom = +(timelineViewDuration / Math.max(2, projectDuration / 0.8)).toFixed(2);
+    const targetZoom = +(baseTimelineDuration / Math.max(2, contentDuration / 0.85)).toFixed(2);
     // If already fitted, reset to 1.0; otherwise zoom to fit
     if (Math.abs(zoomLevel - targetZoom) < 0.15 && zoomLevel !== 1.0) {
       setZoomLevel(1.0);
     } else {
-      setZoomLevel(Math.max(0.5, Math.min(6.0, targetZoom)));
+      setZoomLevel(Math.max(0.1, Math.min(6.0, targetZoom)));
     }
     if (trackAreaRef.current) {
       trackAreaRef.current.scrollTo({ left: 0, behavior: 'smooth' });
@@ -1140,7 +1154,7 @@ export default function Timeline({
   const currentPercent = timelineViewDuration > 0 ? (currentTime / timelineViewDuration) * 100 : 0;
 
   // Intelligent CapCut Ruler Ticks Generator (human-friendly intervals: 10s, 5s, 1s, 0.5s...)
-  const visibleDuration = timelineViewDuration / zoomLevel;
+  const visibleDuration = zoomLevel >= 1.0 ? timelineViewDuration / zoomLevel : timelineViewDuration;
   const targetStep = visibleDuration / 12; // Aim for ~12-14 clean markers visible
   const niceSteps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
   let rulerStep = niceSteps[niceSteps.length - 1];
@@ -1314,18 +1328,18 @@ export default function Timeline({
 
             <button
               type="button"
-              onClick={() => setZoomLevel(prev => Math.max(0.5, +(prev - 0.25).toFixed(2)))}
+              onClick={() => setZoomLevel(prev => Math.max(0.1, +(prev - (prev <= 1.0 ? 0.1 : 0.25)).toFixed(2)))}
               className="p-1 rounded text-slate-400 hover:text-white transition cursor-pointer"
-              title="Afastar Zoom (Zoom Out)"
+              title="Afastar Zoom (Zoom Out — ver mais tempo na timeline)"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
 
             <input
               type="range"
-              min="0.5"
+              min="0.1"
               max="6.0"
-              step="0.1"
+              step="0.05"
               value={zoomLevel}
               onChange={(e) => setZoomLevel(parseFloat(e.target.value))}
               className="w-16 sm:w-20 lg:w-24 h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500 hover:accent-cyan-400 transition"
@@ -1573,7 +1587,7 @@ export default function Timeline({
           <div
             ref={timelineContentRef}
             style={{
-              width: `${Math.max(100, zoomLevel * 100)}%`,
+              width: `${zoomLevel > 1.0 ? zoomLevel * 100 : 100}%`,
               minWidth: '100%'
             }}
             className="relative flex-1 flex flex-col min-h-full"
