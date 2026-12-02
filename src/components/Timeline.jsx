@@ -1530,8 +1530,11 @@ export default function Timeline({
   const handleTimelineWheel = (e) => {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
-      const zoomDelta = e.deltaY < 0 ? 0.25 : -0.25;
-      setZoomLevel(prev => Math.max(0.1, Math.min(6.0, +(prev + zoomDelta).toFixed(2))));
+      setZoomLevel(prev => {
+        const step = prev >= 6 ? 1.5 : prev >= 2 ? 0.5 : 0.25;
+        const zoomDelta = e.deltaY < 0 ? step : -step;
+        return Math.max(0.1, Math.min(25.0, +(prev + zoomDelta).toFixed(2)));
+      });
     }
   };
 
@@ -1546,7 +1549,7 @@ export default function Timeline({
     if (Math.abs(zoomLevel - targetZoom) < 0.15 && zoomLevel !== 1.0) {
       setZoomLevel(1.0);
     } else {
-      setZoomLevel(Math.max(0.1, Math.min(6.0, targetZoom)));
+      setZoomLevel(Math.max(0.1, Math.min(25.0, targetZoom)));
     }
     if (trackAreaRef.current) {
       trackAreaRef.current.scrollTo({ left: 0, behavior: 'smooth' });
@@ -1805,7 +1808,10 @@ export default function Timeline({
 
             <button
               type="button"
-              onClick={() => setZoomLevel(prev => Math.max(0.1, +(prev - (prev <= 1.0 ? 0.1 : 0.25)).toFixed(2)))}
+              onClick={() => setZoomLevel(prev => {
+                const step = prev > 6 ? 1.5 : prev > 2 ? 0.5 : prev <= 1.0 ? 0.1 : 0.25;
+                return Math.max(0.1, +(prev - step).toFixed(2));
+              })}
               className="p-1 rounded text-slate-400 hover:text-white transition cursor-pointer"
               title="Afastar Zoom (Zoom Out — ver mais tempo na timeline)"
             >
@@ -1815,8 +1821,8 @@ export default function Timeline({
             <input
               type="range"
               min="0.1"
-              max="6.0"
-              step="0.05"
+              max="25.0"
+              step="0.1"
               value={zoomLevel}
               onChange={(e) => setZoomLevel(parseFloat(e.target.value))}
               className="w-16 sm:w-20 lg:w-24 h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500 hover:accent-cyan-400 transition"
@@ -1825,14 +1831,17 @@ export default function Timeline({
 
             <button
               type="button"
-              onClick={() => setZoomLevel(prev => Math.min(6.0, +(prev + 0.25).toFixed(2)))}
+              onClick={() => setZoomLevel(prev => {
+                const step = prev >= 6 ? 1.5 : prev >= 2 ? 0.5 : 0.25;
+                return Math.min(25.0, +(prev + step).toFixed(2));
+              })}
               className="p-1 rounded text-slate-400 hover:text-white transition cursor-pointer"
-              title="Aproximar Zoom (Zoom In)"
+              title="Aproximar Zoom (Zoom In — até 2500% para trechos curtos)"
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
 
-            <span className="text-[10px] text-slate-400 font-mono w-7 text-right select-none">
+            <span className="text-[10px] text-slate-400 font-mono w-10 text-right select-none">
               {Math.round(zoomLevel * 100)}%
             </span>
           </div>
@@ -2319,7 +2328,7 @@ export default function Timeline({
                           style={{
                             left: `${leftPercent}%`,
                             width: `${widthPercent}%`,
-                            minWidth: '22px',
+                            minWidth: '4px',
                             transform: isBeingDragged ? `translateY(${dragClipState.deltaY || 0}px)` : undefined,
                             zIndex: isBeingDragged ? 9999 : isSelected ? 20 : 10
                           }}
@@ -2436,20 +2445,28 @@ export default function Timeline({
                                     title="Arraste para ajustar duração da transição"
                                   />
                                 </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedClipId(clip.id);
-                                    setTransitionMenuClipId(isMenuOpen ? null : clip.id);
-                                  }}
-                                  className="w-5 h-5 rounded-full flex items-center justify-center border shadow-lg transition cursor-pointer bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-300"
-                                  title="Clique para adicionar ou editar transição"
-                                >
-                                  <ArrowRightLeft className="w-2.5 h-2.5" />
-                                </button>
-                              )}
+                              ) : (() => {
+                                const effectiveScreenPct = widthPercent * (zoomLevel > 1 ? zoomLevel : 1);
+                                const isCompact = effectiveScreenPct < 2.4;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedClipId(clip.id);
+                                      setTransitionMenuClipId(isMenuOpen ? null : clip.id);
+                                    }}
+                                    className={
+                                      isCompact
+                                        ? 'w-2 h-4 rounded-full bg-slate-700/80 hover:bg-cyan-500 border border-slate-500/70 transition cursor-pointer'
+                                        : 'w-5 h-5 rounded-full flex items-center justify-center border shadow-lg transition cursor-pointer bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-300'
+                                    }
+                                    title="Clique para adicionar ou editar transição (dica: dê zoom para ampliar trechos curtos)"
+                                  >
+                                    {!isCompact && <ArrowRightLeft className="w-2.5 h-2.5" />}
+                                  </button>
+                                );
+                              })()}
 
                               {isMenuOpen && (
                                 <>
