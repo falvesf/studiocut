@@ -210,8 +210,8 @@ export default function Timeline({
     ? Math.max(...subtitles.map(s => Number(s.end) || 0))
     : 0;
   const contentDuration = Math.max(maxClipEnd, maxAudioEnd, maxSubEnd);
-  // Real project duration (length of all clips combined)
-  const projectDuration = maxClipEnd;
+  // Real project duration (longest active track across video, audio, and text)
+  const projectDuration = contentDuration;
 
   // Base visible horizon for timeline canvas at 100% zoom
   const MIN_TIMELINE_SPAN = 120; // 2 minutes minimum visible track canvas

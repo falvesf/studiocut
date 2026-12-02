@@ -692,17 +692,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [projectId, projectName]);
 
-  // Calculate total timeline duration whenever clips change
+  // Calculate total timeline duration across ALL tracks (video, audio, text)
   useEffect(() => {
-    if (clips.length > 0) {
-      const maxEnd = Math.max(...clips.map(c => (c.timelineStart || 0) + ((c.end - c.start) / (c.speed || 1.0))));
-      if (maxEnd > 0) {
-        setDuration(maxEnd);
-      }
-    } else {
-      setDuration(0);
-    }
-  }, [clips]);
+    const maxClipEnd = clips.length > 0
+      ? Math.max(...clips.map(c => (c.timelineStart || 0) + ((c.end - c.start) / (c.speed || 1.0))))
+      : 0;
+    const maxAudioEnd = audioClips.length > 0
+      ? Math.max(...audioClips.map(ac => {
+          const aDur = Math.max(0.1, ((ac.end || ac.duration || 0) - (ac.start || 0)) / (ac.speed || 1.0));
+          return (ac.timelineStart || 0) + aDur;
+        }))
+      : 0;
+    const maxSubEnd = subtitles.length > 0
+      ? Math.max(...subtitles.map(s => Number(s.end) || 0))
+      : 0;
+    const maxTotal = Math.max(0, maxClipEnd, maxAudioEnd, maxSubEnd);
+    setDuration(maxTotal);
+  }, [clips, audioClips, subtitles]);
 
   // Hardware & GPU info (auto-detected on startup)
   const [systemInfo, setSystemInfo] = useState({

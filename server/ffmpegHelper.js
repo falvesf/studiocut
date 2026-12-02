@@ -742,12 +742,25 @@ export function executeRender({
       args.push('-i', logoOverlay.path);
     }
 
-    // Effective duration
-    const effectiveDuration = activeClips.reduce((acc, c) => {
+    // Effective duration across ALL tracks (base video, upper video layers, audio tracks, and text)
+    const baseTrackDuration = activeClips.reduce((acc, c) => {
       const dur = c.end - c.start;
       const spd = c.speed || 1.0;
       return acc + (dur / spd);
     }, 0);
+    const maxOverlayEnd = overlayVideoClips.length > 0
+      ? Math.max(...overlayVideoClips.map(ov => (Number(ov.timelineStart) || 0) + ((ov.end - ov.start) / (ov.speed || 1.0))))
+      : 0;
+    const maxAudioClipEnd = activeAudioClips.length > 0
+      ? Math.max(...activeAudioClips.map(ac => {
+          const aDur = Math.max(0.1, ((ac.end || ac.duration || 0) - (ac.start || 0)) / (ac.speed || 1.0));
+          return (Number(ac.timelineStart) || 0) + aDur;
+        }))
+      : 0;
+    const maxSubEnd = subtitles && subtitles.length > 0
+      ? Math.max(...subtitles.map(s => Number(s.end) || 0))
+      : 0;
+    const effectiveDuration = Math.max(baseTrackDuration, maxOverlayEnd, maxAudioClipEnd, maxSubEnd);
 
     let tempAssFile = null;
     if (subtitles && subtitles.length > 0) {
@@ -917,8 +930,19 @@ export function executeRender({
       filterParts.push(`${concatInputs}concat=n=${activeClips.length}:v=1:a=1[basev][basea]`);
     }
 
-    // Composite upper-track simultaneous video layers (PiP / Side-by-Side) onto basev
+    // If another track (audio, overlay video, or text) is longer than baseTrackDuration,
+    // extend basev with black frames and basea with silence so the full project renders.
     let baseVideoTarget = 'basev';
+    let baseAudioTarget = 'basea';
+    if (effectiveDuration > baseTrackDuration + 0.05) {
+      const padSec = effectiveDuration - baseTrackDuration;
+      filterParts.push(`[basev]tpad=stop_mode=add:stop_duration=${padSec.toFixed(3)}:color=black[basev_pad]`);
+      filterParts.push(`[basea]apad=whole_dur=${effectiveDuration.toFixed(3)}[basea_pad]`);
+      baseVideoTarget = 'basev_pad';
+      baseAudioTarget = 'basea_pad';
+    }
+
+    // Composite upper-track simultaneous video layers (PiP / Side-by-Side) onto basev
     if (overlayVideoClips.length > 0) {
       overlayVideoClips.forEach((ov, oIdx) => {
         const vSrc = videoInputMap[ov.videoPath || inputVideo] || 0;
@@ -1064,7 +1088,7 @@ export function executeRender({
 
     // Audio Pipeline
     const hasOriginalAudio = !muteOriginal && originalVolume > 0;
-    let currentATarget = 'basea';
+    let currentATarget = baseAudioTarget;
 
     const aFiltersList = [];
     if (originalVolume !== 1.0) aFiltersList.push(`volume=${originalVolume}`);
