@@ -1221,6 +1221,15 @@ export default function App() {
     }
   };
 
+  const handleSelectClip = (clipId) => {
+    setSelectedClipId(clipId);
+    if (!clipId) return;
+    const target = clips.find(c => c.id === clipId);
+    if (target && (target.shapeConfig || /^Objeto_(pill|rounded|rect|circle|star|triangle|arrow|gradient-banner)/i.test(target.videoName || ''))) {
+      setActiveTab('elements');
+    }
+  };
+
   const handleInsertElement = ({ url, path, name, scale = 35, shapeConfig = null }) => {
     // Always place objects on an upper track above base Faixa 1 (creating one if needed)
     let targetTrackId = tracks.length > 1 ? tracks[tracks.length - 1].id : null;
@@ -1339,7 +1348,7 @@ export default function App() {
           clips={clips}
           setClips={setClips}
           selectedClipId={selectedClipId}
-          setSelectedClipId={setSelectedClipId}
+          setSelectedClipId={handleSelectClip}
           tracks={tracks}
           logoOverlay={logoOverlay}
           backgroundLayer={backgroundLayer}
@@ -1536,7 +1545,7 @@ export default function App() {
         clips={clips}
         setClips={setClips}
         selectedClipId={selectedClipId}
-        setSelectedClipId={setSelectedClipId}
+        setSelectedClipId={handleSelectClip}
         tracks={tracks}
         setTracks={setTracks}
         subtitles={subtitles}

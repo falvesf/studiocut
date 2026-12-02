@@ -21,23 +21,50 @@ export default function ElementsPanel({
   const [isSaving, setIsSaving] = useState(false);
   const saveTimerRef = useRef(null);
 
-  const selectedShapeClip = clips.find(c => c.id === selectedClipId && c.shapeConfig) || null;
+  const SHAPE_DIMS = {
+    pill: { w: 800, h: 200, br: 100 },
+    rounded: { w: 600, h: 420, br: 32 },
+    rect: { w: 600, h: 420, br: 0 },
+    circle: { w: 500, h: 500, br: 100 },
+    star: { w: 500, h: 500, br: 0 },
+    triangle: { w: 500, h: 460, br: 0 },
+    arrow: { w: 600, h: 420, br: 0 },
+    'gradient-banner': { w: 900, h: 180, br: 0 }
+  };
+
+  const rawSelectedClip = clips.find(c => c.id === selectedClipId) || null;
+  const inferredMatch = rawSelectedClip && !rawSelectedClip.shapeConfig
+    ? (rawSelectedClip.videoName || '').match(/^Objeto_(pill|rounded|rect|circle|star|triangle|arrow|gradient-banner)/i)
+    : null;
+  const activeShapeConfig = rawSelectedClip?.shapeConfig || (inferredMatch ? {
+    kind: 'shape',
+    shape: inferredMatch[1].toLowerCase(),
+    fillColor: '#0A4A8F',
+    fillColor2: '#2563EB',
+    solidColor: false,
+    borderColor: '#FFFFFF',
+    borderWidth: 0,
+    borderRadius: SHAPE_DIMS[inferredMatch[1].toLowerCase()]?.br ?? 32,
+    opacity: 100,
+    width: SHAPE_DIMS[inferredMatch[1].toLowerCase()]?.w ?? 600,
+    height: SHAPE_DIMS[inferredMatch[1].toLowerCase()]?.h ?? 420
+  } : null);
+  const selectedShapeClip = activeShapeConfig ? rawSelectedClip : null;
 
   useEffect(() => {
-    if (!selectedShapeClip?.shapeConfig) return;
-    const cfg = selectedShapeClip.shapeConfig;
-    setFillColor(cfg.fillColor || '#0A4A8F');
-    setFillColor2(cfg.fillColor2 || '#2563EB');
-    setSolidColor(Boolean(cfg.solidColor));
-    setBorderColor(cfg.borderColor || '#FFFFFF');
-    setBorderWidth(cfg.borderWidth ?? 0);
-    setBorderRadius(cfg.borderRadius ?? (cfg.shape === 'pill' ? 100 : cfg.shape === 'rounded' ? 32 : 0));
-    setOpacity(cfg.opacity ?? 100);
+    if (!activeShapeConfig) return;
+    setFillColor(activeShapeConfig.fillColor || '#0A4A8F');
+    setFillColor2(activeShapeConfig.fillColor2 || '#2563EB');
+    setSolidColor(Boolean(activeShapeConfig.solidColor));
+    setBorderColor(activeShapeConfig.borderColor || '#FFFFFF');
+    setBorderWidth(activeShapeConfig.borderWidth ?? 0);
+    setBorderRadius(activeShapeConfig.borderRadius ?? (activeShapeConfig.shape === 'pill' ? 100 : activeShapeConfig.shape === 'rounded' ? 32 : 0));
+    setOpacity(activeShapeConfig.opacity ?? 100);
   }, [selectedClipId]);
 
   const updateSelectedShape = (patch) => {
-    if (!selectedShapeClip?.shapeConfig) return;
-    const nextCfg = { ...selectedShapeClip.shapeConfig, ...patch };
+    if (!selectedShapeClip || !activeShapeConfig) return;
+    const nextCfg = { ...activeShapeConfig, ...patch };
     const renderCfg = {
       ...nextCfg,
       fillColor2: nextCfg.solidColor ? nextCfg.fillColor : nextCfg.fillColor2,
