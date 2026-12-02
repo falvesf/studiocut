@@ -918,19 +918,27 @@ export default function App() {
     }
   };
 
-  // Add another video from Media Pool to Timeline (Camada / Faixa 1)
+  // Add video or image from Media Pool sequentially to the active/main track
   const handleAddClipToTimeline = (mediaItem) => {
     const isProjectEmpty = !videoUrl || clips.length === 0 || (clips.length === 1 && clips[0].end === 0);
+    const activeSelectedClip = clips.find(c => c.id === selectedClipId);
+    const targetTrackId = (activeSelectedClip && activeSelectedClip.layerRole !== 'background' && activeSelectedClip.layerRole !== 'logo')
+      ? (activeSelectedClip.trackId || 'track_1')
+      : 'track_1';
 
     const maxEndOnTrack = clips
-      .filter(c => (c.trackId || 'track_1') === 'track_1' && c.end > 0)
+      .filter(c => (c.trackId || 'track_1') === targetTrackId && c.end > 0)
       .reduce((max, c) => Math.max(max, (c.timelineStart || 0) + (c.end - c.start) / (c.speed || 1.0)), 0);
 
+    const isImage = mediaItem.type === 'image';
+    const clipDur = isImage ? 5 : Math.max(0.5, Number(mediaItem.duration) || 5);
+
     const newClip = {
-      id: `clip_${Date.now()}`,
-      trackId: 'track_1',
+      id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      trackId: targetTrackId,
+      clipType: isImage ? 'image' : 'video',
       start: 0,
-      end: mediaItem.duration,
+      end: clipDur,
       timelineStart: isProjectEmpty ? 0 : maxEndOnTrack,
       videoUrl: mediaItem.url,
       videoPath: mediaItem.path,
@@ -943,19 +951,22 @@ export default function App() {
       fadeIn: 0,
       fadeOut: 0,
       volume: 1.0,
-      muted: false
+      muted: isImage
     };
+
+    setSelectedAudioClipId(null);
+    setSelectedSubtitleId(null);
 
     if (isProjectEmpty) {
       setVideoFile({ name: mediaItem.name });
       setVideoUrl(mediaItem.url);
       setVideoPath(mediaItem.path);
       setVideoInfo({
-        duration: mediaItem.duration,
+        duration: clipDur,
         width: mediaItem.width || 0,
         height: mediaItem.height || 0
       });
-      setDuration(mediaItem.duration);
+      setDuration(clipDur);
       setClips([newClip]);
       setSelectedClipId(newClip.id);
       setCurrentTime(0);

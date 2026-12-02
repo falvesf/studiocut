@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { FolderPlus, Film, Music, Image as ImageIcon, Plus, Trash2, Layers, ShieldCheck, Check, Cpu, Loader2, Globe, Search, Download, Key, Play } from 'lucide-react';
+import { FolderPlus, Film, Music, Image as ImageIcon, Plus, Trash2, Layers, ShieldCheck, Check, Cpu, Loader2, Globe, Search, Download, Key, Play, Pause } from 'lucide-react';
 import { uploadMediaWithProgress } from '../utils/uploadHelper.js';
 import { useDialog } from './DialogProvider.jsx';
 
@@ -34,6 +34,38 @@ export default function MediaPanel({
   const [showKeyBox, setShowKeyBox] = useState(false);
   const [pixabayKey, setPixabayKey] = useState(() => localStorage.getItem('studiocut_pixabay_key') || '');
   const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'pixabay' | 'other'
+  const [localPlayingId, setLocalPlayingId] = useState(null);
+  const [localProgressMap, setLocalProgressMap] = useState({});
+  const localAudioRef = useRef(null);
+  const localVideoRefs = useRef({});
+
+  const toggleLocalAudio = (item) => {
+    const el = localAudioRef.current;
+    if (!el) return;
+    if (localPlayingId === item.id) {
+      el.pause();
+      setLocalPlayingId(null);
+    } else {
+      el.src = encodeURI(item.url);
+      el.play().catch(() => {});
+      setLocalPlayingId(item.id);
+    }
+  };
+
+  const toggleLocalVideo = (item) => {
+    const vid = localVideoRefs.current[item.id];
+    if (!vid) return;
+    if (localPlayingId === item.id) {
+      vid.pause();
+      setLocalPlayingId(null);
+    } else {
+      Object.entries(localVideoRefs.current).forEach(([k, v]) => {
+        if (k !== item.id && v && !v.paused) v.pause();
+      });
+      vid.play().catch(() => {});
+      setLocalPlayingId(item.id);
+    }
+  };
 
   const searchStockMedia = async (customQuery = null, customType = null, customSource = null) => {
     const q = (customQuery !== null ? customQuery : stockQuery).trim() || 'nature';
@@ -619,155 +651,193 @@ export default function MediaPanel({
             Nenhuma mídia no projeto. Importe arquivos acima para usar em camadas ou na timeline.
           </div>
         ) : (
-          <div className="space-y-2.5 max-h-[480px] overflow-y-auto pr-1">
-            {mediaList.map((item) => {
-              const isBgActive = backgroundLayer?.path === item.path;
-              const isLogoActive = logoOverlay?.enabled && logoOverlay?.path === item.path;
-              const isAudioActive = audioTrack?.path === item.path;
+          <>
+            <audio
+              ref={localAudioRef}
+              className="hidden"
+              onTimeUpdate={(e) => {
+                if (!localPlayingId) return;
+                const el = e.currentTarget;
+                const pct = el.duration > 0 ? (el.currentTime / el.duration) * 100 : 0;
+                setLocalProgressMap(prev => ({ ...prev, [localPlayingId]: pct }));
+              }}
+              onEnded={() => setLocalPlayingId(null)}
+            />
+            <div className="grid grid-cols-2 gap-2 max-h-[500px] overflow-y-auto pr-1">
+              {mediaList.map((item) => {
+                const isBgActive = backgroundLayer?.path === item.path;
+                const isLogoActive = logoOverlay?.enabled && logoOverlay?.path === item.path;
+                const isAudioActive = audioTrack?.path === item.path;
+                const isPlayingThis = localPlayingId === item.id;
+                const progressPct = localProgressMap[item.id] || 0;
 
-              return (
-                <div
-                  key={item.id || item.filename}
-                  className="p-2.5 bg-slate-900/90 border border-slate-800 rounded-xl flex flex-col gap-2 hover:border-slate-700 transition"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-9 h-9 rounded-lg bg-slate-800 flex items-center justify-center shrink-0 border border-slate-700 overflow-hidden">
-                        {item.type === 'video' ? (
-                          <video
-                            src={`${encodeURI(item.url)}#t=0.5`}
-                            preload="metadata"
-                            muted
-                            playsInline
-                            className="w-full h-full object-cover"
-                          />
-                        ) : item.type === 'audio' ? (
-                          <Music className="w-4 h-4 text-cyan-400" />
-                        ) : (
-                          <img
-                            src={encodeURI(item.url)}
-                            alt=""
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                            }}
-                          />
-                        )}
+                if (item.type === 'audio') {
+                  return (
+                    <div
+                      key={item.id || item.filename}
+                      className="col-span-2 relative bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 rounded-xl p-2 flex flex-col gap-1.5 overflow-hidden transition"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => toggleLocalAudio(item)}
+                            className="w-7 h-7 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 flex items-center justify-center text-emerald-300 shrink-0 cursor-pointer"
+                            title={isPlayingThis ? 'Pausar áudio' : 'Ouvir áudio'}
+                          >
+                            {isPlayingThis ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+                          </button>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-200 truncate text-[11px]" title={item.name}>
+                              {item.name}
+                            </p>
+                            <p className="text-[9px] text-slate-500 font-mono">
+                              {item.duration > 0 ? `${item.duration.toFixed(1)}s` : 'Áudio'}
+                              {isAudioActive ? ' • Ativo' : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onSetAudioTrack(item)}
+                            className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow cursor-pointer"
+                            title="Inserir na faixa de áudio"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMedia(item)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/30 transition cursor-pointer"
+                            title="Remover mídia"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <p className="font-semibold text-slate-200 truncate text-[11px]" title={item.name}>
-                            {item.name}
-                          </p>
-                          {isBgActive && (
-                            <span className="px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 text-[9px] font-bold border border-purple-500/30">
-                              Fundo Ativo
-                            </span>
-                          )}
-                          {isLogoActive && (
-                            <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold border border-amber-500/30">
-                              Logo Ativo
-                            </span>
-                          )}
-                          {isAudioActive && (
-                            <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold border border-emerald-500/30">
-                              Trilha Ativa
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-slate-500 font-mono">
-                          {item.type === 'video' || item.type === 'audio'
-                            ? `${item.duration > 0 ? item.duration.toFixed(1) + 's' : ''} ${item.width ? item.width + 'x' + item.height : ''}`
-                            : `${item.width ? item.width + 'x' + item.height : 'Imagem'}`}
-                        </p>
+                      <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-400 transition-all duration-100"
+                          style={{ width: `${progressPct}%` }}
+                        />
                       </div>
                     </div>
+                  );
+                }
 
-                    <button
-                      onClick={() => handleDeleteMedia(item)}
-                      className="p-1 rounded text-slate-600 hover:text-rose-400 hover:bg-rose-950/30 transition cursor-pointer"
-                      title="Remover mídia deste projeto"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                return (
+                  <div
+                    key={item.id || item.filename}
+                    className="group relative bg-slate-900/90 border border-slate-800 hover:border-indigo-500/60 rounded-xl overflow-hidden flex flex-col transition"
+                  >
+                    <div className="relative aspect-video bg-slate-950 overflow-hidden">
+                      {item.type === 'video' ? (
+                        <video
+                          ref={(el) => {
+                            if (el) localVideoRefs.current[item.id] = el;
+                            else delete localVideoRefs.current[item.id];
+                          }}
+                          src={`${encodeURI(item.url)}#t=0.5`}
+                          preload="metadata"
+                          playsInline
+                          onTimeUpdate={(e) => {
+                            const v = e.currentTarget;
+                            const pct = v.duration > 0 ? (v.currentTime / v.duration) * 100 : 0;
+                            setLocalProgressMap(prev => ({ ...prev, [item.id]: pct }));
+                          }}
+                          onEnded={() => setLocalPlayingId(null)}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <img
+                          src={encodeURI(item.url)}
+                          alt={item.name}
+                          className="w-full h-full object-cover"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
+                      )}
 
-                  {/* Layer / Placement Action buttons */}
-                  <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-800/80">
-                    {item.type === 'video' && (
-                      <>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMedia(item)}
+                        className="absolute top-1.5 right-1.5 p-1 rounded-md bg-slate-950/80 hover:bg-rose-600 text-slate-300 hover:text-white opacity-0 group-hover:opacity-100 transition cursor-pointer z-10"
+                        title="Remover mídia"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+
+                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/80 text-slate-200 font-mono text-[9px] border border-slate-800/80">
+                        {item.type === 'video' ? `${(item.duration || 0).toFixed(1)}s` : 'IMG'}
+                      </span>
+
+                      <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 z-10">
+                        {item.type === 'video' && (
+                          <button
+                            type="button"
+                            onClick={() => toggleLocalVideo(item)}
+                            className="p-1.5 rounded-lg bg-slate-950/85 hover:bg-slate-800 text-white border border-slate-700/80 shadow cursor-pointer"
+                            title={isPlayingThis ? 'Pausar prévia' : 'Reproduzir prévia'}
+                          >
+                            {isPlayingThis ? <Pause className="w-3 h-3 text-cyan-400" /> : <Play className="w-3 h-3" />}
+                          </button>
+                        )}
                         <button
+                          type="button"
                           onClick={() => onAddClipToTimeline(item)}
-                          className="flex-1 py-1 px-2 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer shadow"
-                          title="Adicionar à sequência da Camada 2 (Vídeo)"
+                          className="p-1.5 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white border border-indigo-400/50 shadow cursor-pointer"
+                          title="Inserir na sequência da faixa principal"
                         >
                           <Plus className="w-3 h-3" />
-                          <span>+ Na Sequência</span>
                         </button>
-
                         <button
-                          onClick={() => onSetBackgroundLayer(item)}
-                          className={`py-1 px-2 rounded-md font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer border ${
-                            isBgActive
-                              ? 'bg-purple-950/60 text-purple-300 border-purple-500/40'
-                              : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
-                          }`}
-                          title="Usar vídeo como fundo (Camada 1)"
-                        >
-                          <ShieldCheck className="w-3 h-3" />
-                          <span>Fundo</span>
-                        </button>
-                      </>
-                    )}
-
-                    {item.type === 'image' && (
-                      <>
-                        <button
+                          type="button"
                           onClick={() => onSetLogoOverlay(item)}
-                          className={`flex-1 py-1 px-2 rounded-md font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer shadow ${
+                          className={`p-1.5 rounded-lg border shadow cursor-pointer ${
                             isLogoActive
-                              ? 'bg-amber-600 text-white'
-                              : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                              ? 'bg-amber-600 text-white border-amber-400'
+                              : 'bg-slate-950/85 hover:bg-slate-800 text-amber-300 border-slate-700/80'
                           }`}
-                          title="Colocar como logo/selo na Camada 3 (Superior)"
+                          title="Inserir na camada superior (Logo/Selo)"
                         >
                           <Layers className="w-3 h-3" />
-                          <span>+ Camada Superior (Logo/Selo)</span>
                         </button>
-
                         <button
+                          type="button"
                           onClick={() => onSetBackgroundLayer(item)}
-                          className={`flex-1 py-1 px-2 rounded-md font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer border ${
+                          className={`p-1.5 rounded-lg border shadow cursor-pointer ${
                             isBgActive
-                              ? 'bg-purple-950/80 text-purple-300 border-purple-500'
-                              : 'bg-slate-800 hover:bg-slate-700 text-cyan-300 border-slate-700'
+                              ? 'bg-purple-600 text-white border-purple-400'
+                              : 'bg-slate-950/85 hover:bg-slate-800 text-purple-300 border-slate-700/80'
                           }`}
-                          title="Colocar como imagem de fundo na Camada 1 (Inferior / Atrás do Vídeo)"
+                          title="Usar como Fundo (camada inferior)"
                         >
                           <ShieldCheck className="w-3 h-3" />
-                          <span>{isBgActive ? 'Fundo Ativo' : '+ Fundo (Camada Inferior)'}</span>
                         </button>
-                      </>
-                    )}
+                      </div>
 
-                    {item.type === 'audio' && (
-                      <button
-                        onClick={() => onSetAudioTrack(item)}
-                        className={`flex-1 py-1 px-2 rounded-md font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer shadow ${
-                          isAudioActive ? 'bg-emerald-600 text-white' : 'bg-cyan-600 hover:bg-cyan-500 text-white'
-                        }`}
-                        title="Usar como trilha sonora musical"
-                      >
-                        <Music className="w-3 h-3" />
-                        <span>{isAudioActive ? 'Trilha Sonora Ativa' : 'Usar como Trilha Sonora'}</span>
-                      </button>
-                    )}
+                      {item.type === 'video' && isPlayingThis && (
+                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-slate-900/80">
+                          <div
+                            className="h-full bg-cyan-400 transition-all duration-100"
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="px-2 py-1 flex items-center justify-between gap-1">
+                      <p className="text-[10px] font-semibold text-slate-200 truncate" title={item.name}>
+                        {item.name}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
         </>
