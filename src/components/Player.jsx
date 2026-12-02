@@ -866,7 +866,7 @@ export default function Player({
             </div>
           )}
 
-          {videoUrl ? (
+          {(clips.length > 0 && (activeClip?.videoUrl || videoUrl)) ? (
             <>
               {/* Main Video element with per-clip transform, live transition preview and enhancement */}
               <video
@@ -892,7 +892,7 @@ export default function Player({
                   })(),
                   clipPath: trClipPath,
                   transition: trIsActive ? 'none' : 'transform 0.05s ease-out',
-                  display: isCurrentTrackVisible ? 'block' : 'none',
+                  display: (isCurrentTrackVisible && activeVideoLayers.length > 0) ? 'block' : 'none',
                   imageRendering: (isCasActive || isTurboActive || isSuperActive) ? '-webkit-optimize-contrast' : undefined,
                   filter: [
                     isCasActive
