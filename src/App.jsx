@@ -1221,7 +1221,7 @@ export default function App() {
     }
   };
 
-  const handleInsertElement = ({ url, path, name, scale = 35 }) => {
+  const handleInsertElement = ({ url, path, name, scale = 35, shapeConfig = null }) => {
     // Always place objects on an upper track above base Faixa 1 (creating one if needed)
     let targetTrackId = tracks.length > 1 ? tracks[tracks.length - 1].id : null;
     if (!targetTrackId) {
@@ -1249,7 +1249,8 @@ export default function App() {
       fadeIn: 0,
       fadeOut: 0,
       volume: 1.0,
-      muted: true
+      muted: true,
+      ...(shapeConfig ? { shapeConfig } : {})
     };
     setClips(prev => [...prev, newClip]);
     setSelectedAudioClipId(null);
@@ -1395,6 +1396,9 @@ export default function App() {
               <ElementsPanel
                 onInsertElement={handleInsertElement}
                 onInsertWallpaper={handleSetBackgroundLayer}
+                clips={clips}
+                setClips={setClips}
+                selectedClipId={selectedClipId}
               />
             )}
 

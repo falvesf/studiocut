@@ -296,10 +296,15 @@ function OverlayVideoLayer({
                   width: '100%',
                   height: '100%'
                 }),
-            ...frameStyle
+            ...frameStyle,
+            ...(isSelected && !isPlaying
+              ? {
+                  outline: `${(2 / Math.max(0.05, Math.min(scaleRatio * animScale * ovScaleX, scaleRatio * animScale * ovScaleY))).toFixed(2)}px solid rgba(34, 211, 238, 0.95)`,
+                  boxShadow: `${frameStyle.boxShadow ? frameStyle.boxShadow + ', ' : ''}0 0 ${(18 / Math.max(0.05, Math.min(scaleRatio * animScale * ovScaleX, scaleRatio * animScale * ovScaleY))).toFixed(2)}px rgba(34, 211, 238, 0.3)`
+                }
+              : {})
           }}
-          className={`relative flex items-center justify-center cursor-move pointer-events-auto box-border ${isSelected && !isPlaying ? 'ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.35)]' : ''
-            }`}
+          className="relative flex items-center justify-center cursor-move pointer-events-auto box-border"
         >
           {isImg ? (
             <img
@@ -326,20 +331,24 @@ function OverlayVideoLayer({
           {isSelected && !isPlaying && (
             <>
               {['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map(corner => {
+                const effX = Math.max(0.05, scaleRatio * animScale * ovScaleX);
+                const effY = Math.max(0.05, scaleRatio * animScale * ovScaleY);
                 const posCls =
                   corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
-                    corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                    corner === 'n' ? '-top-1.5 left-1/2 cursor-ns-resize' :
                       corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
-                        corner === 'w' ? 'top-1/2 -left-1.5 -translate-y-1/2 cursor-ew-resize' :
-                          corner === 'e' ? 'top-1/2 -right-1.5 -translate-y-1/2 cursor-ew-resize' :
+                        corner === 'w' ? 'top-1/2 -left-1.5 cursor-ew-resize' :
+                          corner === 'e' ? 'top-1/2 -right-1.5 cursor-ew-resize' :
                             corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
-                              corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                              corner === 's' ? '-bottom-1.5 left-1/2 cursor-ns-resize' :
                                 '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                const tx = (corner === 'n' || corner === 's') ? 'translate(-50%, 0) ' : (corner === 'w' || corner === 'e') ? 'translate(0, -50%) ' : '';
                 return (
                   <div
                     key={corner}
                     onPointerDown={(e) => onResizeStart(e, clip, corner)}
-                    className={`absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md z-30`}
+                    style={{ transform: `${tx}scale(${(1 / effX).toFixed(4)}, ${(1 / effY).toFixed(4)})` }}
+                    className={`absolute ${posCls} w-3 h-3 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md z-30`}
                     title={corner === 'w' || corner === 'e' ? 'Arraste para ajustar largura' : corner === 'n' || corner === 's' ? 'Arraste para ajustar altura' : 'Arraste para redimensionar'}
                   />
                 );
@@ -1225,8 +1234,8 @@ export default function Player({
                       className="absolute inset-0 flex items-center justify-center pointer-events-none"
                     >
                       <div
-                        style={
-                          baseMediaAspect
+                        style={{
+                          ...(baseMediaAspect
                             ? {
                                 aspectRatio: `${baseMediaAspect}`,
                                 width: baseMediaAspect < stageAspectRatio ? 'auto' : '100%',
@@ -1234,25 +1243,31 @@ export default function Player({
                                 maxWidth: '100%',
                                 maxHeight: '100%'
                               }
-                            : { width: '100%', height: '100%' }
-                        }
-                        className="relative pointer-events-none ring-2 ring-cyan-400/90 shadow-[0_0_20px_rgba(34,211,238,0.25)]"
+                            : { width: '100%', height: '100%' }),
+                          outline: `${(2 / Math.max(0.05, Math.min(scaleRatio * activeScaleX, scaleRatio * activeScaleY))).toFixed(2)}px solid rgba(34, 211, 238, 0.95)`,
+                          boxShadow: `0 0 ${(18 / Math.max(0.05, Math.min(scaleRatio * activeScaleX, scaleRatio * activeScaleY))).toFixed(2)}px rgba(34, 211, 238, 0.25)`
+                        }}
+                        className="relative pointer-events-none"
                       >
                         {['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'].map(corner => {
+                          const effX = Math.max(0.05, scaleRatio * activeScaleX);
+                          const effY = Math.max(0.05, scaleRatio * activeScaleY);
                           const posCls =
                             corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
-                              corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                              corner === 'n' ? '-top-1.5 left-1/2 cursor-ns-resize' :
                                 corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
-                                  corner === 'w' ? 'top-1/2 -left-1.5 -translate-y-1/2 cursor-ew-resize' :
-                                    corner === 'e' ? 'top-1/2 -right-1.5 -translate-y-1/2 cursor-ew-resize' :
+                                  corner === 'w' ? 'top-1/2 -left-1.5 cursor-ew-resize' :
+                                    corner === 'e' ? 'top-1/2 -right-1.5 cursor-ew-resize' :
                                       corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
-                                        corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                                        corner === 's' ? '-bottom-1.5 left-1/2 cursor-ns-resize' :
                                           '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                          const tx = (corner === 'n' || corner === 's') ? 'translate(-50%, 0) ' : (corner === 'w' || corner === 'e') ? 'translate(0, -50%) ' : '';
                           return (
                             <div
                               key={corner}
                               onPointerDown={(e) => handleStageClipResizeStart(e, activeClip, corner)}
-                              className={`pointer-events-auto absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md`}
+                              style={{ transform: `${tx}scale(${(1 / effX).toFixed(4)}, ${(1 / effY).toFixed(4)})` }}
+                              className={`pointer-events-auto absolute ${posCls} w-3 h-3 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md`}
                               title={corner === 'w' || corner === 'e' ? 'Arraste para ajustar largura' : corner === 'n' || corner === 's' ? 'Arraste para ajustar altura' : 'Arraste para redimensionar'}
                             />
                           );

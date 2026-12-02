@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Shapes, Smile, Image as ImageIcon, Sparkles, Plus } from 'lucide-react';
 import { renderElementToDataUrl } from '../utils/elementRenderer.js';
 import { useDialog } from './DialogProvider.jsx';
 
 export default function ElementsPanel({
   onInsertElement,
-  onInsertWallpaper
+  onInsertWallpaper,
+  clips = [],
+  setClips = () => {},
+  selectedClipId = null
 }) {
   const { showAlert } = useDialog();
   const [fillColor, setFillColor] = useState('#0A4A8F');
@@ -13,8 +16,65 @@ export default function ElementsPanel({
   const [solidColor, setSolidColor] = useState(false);
   const [borderColor, setBorderColor] = useState('#FFFFFF');
   const [borderWidth, setBorderWidth] = useState(0);
+  const [borderRadius, setBorderRadius] = useState(32);
   const [opacity, setOpacity] = useState(100);
   const [isSaving, setIsSaving] = useState(false);
+  const saveTimerRef = useRef(null);
+
+  const selectedShapeClip = clips.find(c => c.id === selectedClipId && c.shapeConfig) || null;
+
+  useEffect(() => {
+    if (!selectedShapeClip?.shapeConfig) return;
+    const cfg = selectedShapeClip.shapeConfig;
+    setFillColor(cfg.fillColor || '#0A4A8F');
+    setFillColor2(cfg.fillColor2 || '#2563EB');
+    setSolidColor(Boolean(cfg.solidColor));
+    setBorderColor(cfg.borderColor || '#FFFFFF');
+    setBorderWidth(cfg.borderWidth ?? 0);
+    setBorderRadius(cfg.borderRadius ?? (cfg.shape === 'pill' ? 100 : cfg.shape === 'rounded' ? 32 : 0));
+    setOpacity(cfg.opacity ?? 100);
+  }, [selectedClipId]);
+
+  const updateSelectedShape = (patch) => {
+    if (!selectedShapeClip?.shapeConfig) return;
+    const nextCfg = { ...selectedShapeClip.shapeConfig, ...patch };
+    const renderCfg = {
+      ...nextCfg,
+      fillColor2: nextCfg.solidColor ? nextCfg.fillColor : nextCfg.fillColor2,
+      opacity: (nextCfg.opacity ?? 100) / 100
+    };
+    const dataUrl = renderElementToDataUrl(renderCfg);
+    const clipId = selectedShapeClip.id;
+    const clipName = selectedShapeClip.videoName || `Objeto_${nextCfg.shape}`;
+
+    setClips(prev => prev.map(c => c.id === clipId ? {
+      ...c,
+      videoUrl: dataUrl,
+      shapeConfig: nextCfg
+    } : c));
+
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/elements/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataUrl, name: clipName })
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.success) {
+          setClips(prev => prev.map(c => c.id === clipId ? {
+            ...c,
+            videoUrl: data.url,
+            videoPath: data.path
+          } : c));
+        }
+      } catch {
+        // Keep dataUrl preview if offline
+      }
+    }, 250);
+  };
 
   const shapesList = [
     { id: 'pill', label: 'Pílula / Tag', w: 800, h: 200 },
@@ -64,7 +124,12 @@ export default function ElementsPanel({
           url: data.url,
           path: data.path,
           name,
-          scale: isWallpaper ? 100 : 35
+          scale: isWallpaper ? 100 : 35,
+          shapeConfig: config.kind === 'shape' ? {
+            ...config,
+            solidColor,
+            opacity
+          } : null
         });
       }
     } catch (err) {
@@ -87,12 +152,29 @@ export default function ElementsPanel({
       </div>
 
       {/* Style customization for Shapes */}
-      <div className="bg-slate-900/90 p-3 rounded-xl border border-slate-800 space-y-2.5">
+      <div className={`p-3 rounded-xl border space-y-2.5 transition ${
+        selectedShapeClip
+          ? 'bg-cyan-950/25 border-cyan-500/60'
+          : 'bg-slate-900/90 border-slate-800'
+      }`}>
         <div className="flex items-center justify-between gap-2">
-          <span className="font-bold text-slate-200 text-[11px]">Personalizar Cores & Borda</span>
+          <span className="font-bold text-slate-200 text-[11px] flex items-center gap-1.5">
+            {selectedShapeClip ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+                Editando Objeto Selecionado
+              </>
+            ) : (
+              'Personalizar Cores & Borda'
+            )}
+          </span>
           <button
             type="button"
-            onClick={() => setSolidColor(prev => !prev)}
+            onClick={() => {
+              const next = !solidColor;
+              setSolidColor(next);
+              updateSelectedShape({ solidColor: next });
+            }}
             className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition ${
               solidColor
                 ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
@@ -105,17 +187,41 @@ export default function ElementsPanel({
         <div className="grid grid-cols-3 gap-2">
           <label className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
             <span>{solidColor ? 'Cor' : 'Cor 1'}</span>
-            <input type="color" value={fillColor} onChange={(e) => setFillColor(e.target.value)} className="w-5 h-4 bg-transparent border-0 cursor-pointer" />
+            <input
+              type="color"
+              value={fillColor}
+              onChange={(e) => {
+                setFillColor(e.target.value);
+                updateSelectedShape({ fillColor: e.target.value });
+              }}
+              className="w-5 h-4 bg-transparent border-0 cursor-pointer"
+            />
           </label>
           {!solidColor && (
             <label className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
               <span>Cor 2</span>
-              <input type="color" value={fillColor2} onChange={(e) => setFillColor2(e.target.value)} className="w-5 h-4 bg-transparent border-0 cursor-pointer" />
+              <input
+                type="color"
+                value={fillColor2}
+                onChange={(e) => {
+                  setFillColor2(e.target.value);
+                  updateSelectedShape({ fillColor2: e.target.value });
+                }}
+                className="w-5 h-4 bg-transparent border-0 cursor-pointer"
+              />
             </label>
           )}
           <label className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
             <span>Borda</span>
-            <input type="color" value={borderColor} onChange={(e) => setBorderColor(e.target.value)} className="w-5 h-4 bg-transparent border-0 cursor-pointer" />
+            <input
+              type="color"
+              value={borderColor}
+              onChange={(e) => {
+                setBorderColor(e.target.value);
+                updateSelectedShape({ borderColor: e.target.value });
+              }}
+              className="w-5 h-4 bg-transparent border-0 cursor-pointer"
+            />
           </label>
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -124,15 +230,55 @@ export default function ElementsPanel({
               <span>Espessura Borda</span>
               <span className="font-mono text-cyan-300">{borderWidth}px</span>
             </div>
-            <input type="range" min="0" max="20" value={borderWidth} onChange={(e) => setBorderWidth(parseInt(e.target.value))} className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+            <input
+              type="range"
+              min="0"
+              max="20"
+              value={borderWidth}
+              onChange={(e) => {
+                const v = parseInt(e.target.value);
+                setBorderWidth(v);
+                updateSelectedShape({ borderWidth: v });
+              }}
+              className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+            />
           </div>
           <div className="space-y-1">
             <div className="flex justify-between text-[10px] text-slate-400">
               <span>Opacidade</span>
               <span className="font-mono text-indigo-300">{opacity}%</span>
             </div>
-            <input type="range" min="15" max="100" value={opacity} onChange={(e) => setOpacity(parseInt(e.target.value))} className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+            <input
+              type="range"
+              min="15"
+              max="100"
+              value={opacity}
+              onChange={(e) => {
+                const v = parseInt(e.target.value);
+                setOpacity(v);
+                updateSelectedShape({ opacity: v });
+              }}
+              className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+            />
           </div>
+        </div>
+        <div className="space-y-1">
+          <div className="flex justify-between text-[10px] text-slate-400">
+            <span>Arredondamento dos Cantos</span>
+            <span className="font-mono text-purple-300">{borderRadius}%</span>
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={borderRadius}
+            onChange={(e) => {
+              const v = parseInt(e.target.value);
+              setBorderRadius(v);
+              updateSelectedShape({ borderRadius: v });
+            }}
+            className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer accent-purple-400"
+          />
         </div>
       </div>
 
@@ -155,6 +301,7 @@ export default function ElementsPanel({
                 fillColor2: solidColor ? fillColor : fillColor2,
                 borderColor,
                 borderWidth,
+                borderRadius: s.id === 'pill' ? 100 : s.id === 'rect' ? 0 : borderRadius,
                 opacity: opacity / 100,
                 width: s.w,
                 height: s.h

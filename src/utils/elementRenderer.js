@@ -9,6 +9,7 @@ export function renderElementToDataUrl(config) {
     fillColor2 = '#06B6D4',
     borderColor = '#FFFFFF',
     borderWidth = 6,
+    borderRadius,
     opacity = 1,
     width = 600,
     height = 600,
@@ -81,13 +82,10 @@ export function renderElementToDataUrl(config) {
   const h = height - pad * 2;
 
   ctx.beginPath();
-  if (shape === 'rect') {
-    ctx.rect(pad, pad, w, h);
-  } else if (shape === 'rounded') {
-    const r = Math.min(w, h) * 0.16;
-    ctx.roundRect(pad, pad, w, h, r);
-  } else if (shape === 'pill') {
-    const r = Math.min(w, h) / 2;
+  if (shape === 'rect' || shape === 'rounded' || shape === 'pill') {
+    const defaultPct = shape === 'pill' ? 100 : shape === 'rounded' ? 32 : 0;
+    const pct = borderRadius !== undefined ? Math.max(0, Math.min(100, borderRadius)) : defaultPct;
+    const r = (Math.min(w, h) / 2) * (pct / 100);
     ctx.roundRect(pad, pad, w, h, r);
   } else if (shape === 'circle') {
     ctx.ellipse(width / 2, height / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
