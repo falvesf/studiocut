@@ -923,7 +923,7 @@ export default function App() {
   const handleAddClipToTimeline = (mediaItem) => {
     const isProjectEmpty = !videoUrl || clips.length === 0 || (clips.length === 1 && clips[0].end === 0);
     const activeSelectedClip = clips.find(c => c.id === selectedClipId);
-    const targetTrackId = (activeSelectedClip && activeSelectedClip.layerRole !== 'background' && activeSelectedClip.layerRole !== 'logo')
+    const targetTrackId = activeSelectedClip
       ? (activeSelectedClip.trackId || 'track_1')
       : 'track_1';
 
@@ -974,6 +974,7 @@ export default function App() {
     } else {
       setClips(prev => [...prev.filter(c => c.end > 0), newClip]);
       setSelectedClipId(newClip.id);
+      setCurrentTime(newClip.timelineStart);
     }
   };
 

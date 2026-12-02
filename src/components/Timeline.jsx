@@ -172,6 +172,15 @@ export default function Timeline({
   const [marqueeBox, setMarqueeBox] = useState(null);
   const isResizingTransition = useRef(false);
 
+  // Keep multi-selection array synced when a clip is inserted or selected externally
+  useEffect(() => {
+    if (!selectedClipId) {
+      setSelectedClipIds([]);
+    } else {
+      setSelectedClipIds(prev => prev.includes(selectedClipId) ? prev : [selectedClipId]);
+    }
+  }, [selectedClipId]);
+
   // Compute layout: ensure each clip has a valid timelineStart
   const clipsWithTimeline = clips.map((c, i) => {
     const clipDur = Math.max(0.1, (c.end - c.start) / (c.speed || 1.0));
