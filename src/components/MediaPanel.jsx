@@ -38,6 +38,52 @@ export default function MediaPanel({
   const [localProgressMap, setLocalProgressMap] = useState({});
   const localAudioRef = useRef(null);
   const localVideoRefs = useRef({});
+  const [stockProgressMap, setStockProgressMap] = useState({});
+  const stockAudioRef = useRef(null);
+  const stockVideoRefs = useRef({});
+
+  const toggleStockAudio = (item) => {
+    const el = stockAudioRef.current;
+    if (!el) return;
+    if (previewAudioId === item.id) {
+      el.pause();
+      setPreviewAudioId(null);
+      setPreviewBuffering(false);
+    } else {
+      setPreviewError(null);
+      setPreviewBuffering(true);
+      setPreviewVideoId(null);
+      setPreviewAudioId(item.id);
+      el.src = item.url;
+      el.play().catch(() => {
+        setPreviewBuffering(false);
+      });
+    }
+  };
+
+  const toggleStockVideo = (item) => {
+    const vid = stockVideoRefs.current[item.id];
+    if (!vid) return;
+    if (previewVideoId === item.id) {
+      vid.pause();
+      setPreviewVideoId(null);
+      setPreviewBuffering(false);
+    } else {
+      if (stockAudioRef.current) stockAudioRef.current.pause();
+      setPreviewAudioId(null);
+      Object.entries(stockVideoRefs.current).forEach(([k, v]) => {
+        if (k !== String(item.id) && v && !v.paused) v.pause();
+      });
+      setPreviewError(null);
+      setPreviewBuffering(true);
+      setPreviewVideoId(item.id);
+      vid.muted = false;
+      vid.volume = 1.0;
+      vid.play().catch(() => {
+        setPreviewBuffering(false);
+      });
+    }
+  };
 
   const toggleLocalAudio = (item) => {
     const el = localAudioRef.current;
@@ -396,191 +442,237 @@ export default function MediaPanel({
             ))}
           </div>
 
-          {/* Results List */}
-          <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+          {/* Hidden Stock Audio Player */}
+          <audio
+            ref={stockAudioRef}
+            onLoadStart={() => { setPreviewBuffering(true); setPreviewError(null); }}
+            onWaiting={() => setPreviewBuffering(true)}
+            onCanPlay={() => setPreviewBuffering(false)}
+            onPlaying={() => setPreviewBuffering(false)}
+            onTimeUpdate={(e) => {
+              if (!previewAudioId) return;
+              const el = e.currentTarget;
+              const pct = el.duration > 0 ? (el.currentTime / el.duration) * 100 : 0;
+              setStockProgressMap((prev) => ({ ...prev, [previewAudioId]: pct }));
+            }}
+            onEnded={() => {
+              setPreviewAudioId(null);
+              setPreviewBuffering(false);
+            }}
+            onError={() => {
+              setPreviewBuffering(false);
+              if (previewAudioId) setPreviewError(previewAudioId);
+              setPreviewAudioId(null);
+            }}
+          />
+
+          {/* Results Grid */}
+          <div className="grid grid-cols-2 gap-2 max-h-[420px] overflow-y-auto pr-1">
             {isSearchingStock ? (
-              <div className="py-8 text-center text-slate-400 flex flex-col items-center gap-2">
+              <div className="col-span-2 py-8 text-center text-slate-400 flex flex-col items-center gap-2">
                 <Loader2 className="w-5 h-5 animate-spin text-cyan-400" />
                 <span>Buscando mídias gratuitas...</span>
               </div>
             ) : stockResults.length === 0 ? (
-              <div className="py-6 text-center text-slate-500 border border-dashed border-slate-800 rounded-xl">
+              <div className="col-span-2 py-6 text-center text-slate-500 border border-dashed border-slate-800 rounded-xl">
                 Nenhum resultado encontrado. Tente outra palavra em inglês (ex: <em>happy, forest, synth</em>).
               </div>
             ) : (
               stockResults.map((item) => {
                 const isImportingThis = importingStockId === item.id;
+                const isPlayingAudio = stockType === 'audio' && previewAudioId === item.id;
+                const isPlayingVideo = stockType === 'video' && previewVideoId === item.id;
+                const progressPct = stockProgressMap[item.id] || 0;
+                const isPixabay = String(item.source || '').toLowerCase().includes('pixabay');
+
+                if (stockType === 'audio') {
+                  return (
+                    <div
+                      key={item.id}
+                      className="col-span-2 relative bg-slate-900/90 border border-slate-800 hover:border-cyan-500/40 rounded-xl p-2 flex flex-col gap-1.5 overflow-hidden transition"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-slate-800 shrink-0 flex items-center justify-center">
+                            {item.thumbnail ? (
+                              <img
+                                src={`/api/stock/proxy?url=${encodeURIComponent(item.thumbnail)}`}
+                                alt=""
+                                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Music className="w-4 h-4 text-cyan-400" />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleStockAudio(item)}
+                              className="absolute inset-0 bg-slate-950/55 hover:bg-slate-950/35 flex items-center justify-center text-white transition cursor-pointer"
+                              title={isPlayingAudio ? 'Pausar prévia' : 'Ouvir prévia'}
+                            >
+                              {isPlayingAudio && previewBuffering ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-cyan-300" />
+                              ) : isPlayingAudio ? (
+                                <Pause className="w-4 h-4 text-emerald-300" />
+                              ) : (
+                                <Play className="w-4 h-4 ml-0.5 text-emerald-300" />
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <p className="font-semibold text-slate-200 truncate text-[11px]" title={item.title}>
+                                {item.title}
+                              </p>
+                              <span
+                                className={`px-1 py-0.2 rounded text-[8px] font-bold uppercase shrink-0 border ${
+                                  isPixabay
+                                    ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40'
+                                    : 'bg-cyan-950/70 text-cyan-300 border-cyan-500/40'
+                                }`}
+                              >
+                                {item.source || 'Online'}
+                              </span>
+                            </div>
+                            <p className="text-[9px] text-slate-400 truncate">
+                              {item.author} {item.duration > 0 ? `• ${item.duration}s` : ''}
+                            </p>
+                            {previewError === item.id && (
+                              <p className="text-[9px] text-rose-400 truncate">
+                                Prévia indisponível neste servidor.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={Boolean(importingStockId)}
+                          onClick={() => handleImportStock(item)}
+                          className="p-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow shrink-0 transition cursor-pointer disabled:opacity-50"
+                          title="Baixar e usar no projeto"
+                        >
+                          {isImportingThis ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-cyan-400 transition-all duration-100"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={item.id}
-                    className="p-2.5 bg-slate-900/90 border border-slate-800 rounded-xl space-y-2"
+                    className="group relative bg-slate-900/90 border border-slate-800 hover:border-cyan-500/60 rounded-xl overflow-hidden flex flex-col transition"
                   >
-                    <div className="flex items-center gap-2.5">
-                      {item.thumbnail ? (
+                    <div className="relative aspect-video bg-slate-950 overflow-hidden">
+                      {stockType === 'video' ? (
+                        <video
+                          ref={(el) => {
+                            if (el) stockVideoRefs.current[item.id] = el;
+                            else delete stockVideoRefs.current[item.id];
+                          }}
+                          src={item.url}
+                          poster={item.thumbnail ? `/api/stock/proxy?url=${encodeURIComponent(item.thumbnail)}` : undefined}
+                          preload="none"
+                          playsInline
+                          onWaiting={() => { if (previewVideoId === item.id) setPreviewBuffering(true); }}
+                          onCanPlay={() => { if (previewVideoId === item.id) setPreviewBuffering(false); }}
+                          onPlaying={() => { if (previewVideoId === item.id) setPreviewBuffering(false); }}
+                          onTimeUpdate={(e) => {
+                            const el = e.currentTarget;
+                            const pct = el.duration > 0 ? (el.currentTime / el.duration) * 100 : 0;
+                            setStockProgressMap((prev) => ({ ...prev, [item.id]: pct }));
+                          }}
+                          onEnded={() => {
+                            if (previewVideoId === item.id) setPreviewVideoId(null);
+                            setPreviewBuffering(false);
+                          }}
+                          onError={() => {
+                            if (previewVideoId === item.id) {
+                              setPreviewBuffering(false);
+                              setPreviewError(item.id);
+                              setPreviewVideoId(null);
+                            }
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : item.thumbnail ? (
                         <img
                           src={`/api/stock/proxy?url=${encodeURIComponent(item.thumbnail)}`}
-                          alt=""
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none';
-                          }}
-                          className="w-12 h-10 rounded-lg object-cover bg-slate-800 shrink-0"
-                        />
-                      ) : stockType === 'video' ? (
-                        <video
-                          src={`${item.url}#t=1`}
-                          preload="metadata"
-                          muted
-                          playsInline
-                          className="w-12 h-10 rounded-lg object-cover bg-slate-800 shrink-0"
+                          alt={item.title || ''}
+                          className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="w-12 h-10 rounded-lg bg-slate-800 flex items-center justify-center shrink-0">
-                          {stockType === 'audio' ? (
-                            <Music className="w-4 h-4 text-cyan-400" />
-                          ) : stockType === 'image' ? (
-                            <ImageIcon className="w-4 h-4 text-emerald-400" />
-                          ) : (
-                            <Film className="w-4 h-4 text-indigo-400" />
-                          )}
+                        <div className="w-full h-full flex items-center justify-center bg-slate-900">
+                          <ImageIcon className="w-6 h-6 text-emerald-400/70" />
                         </div>
                       )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 justify-between">
-                          <p className="font-semibold text-slate-200 truncate text-[11px]" title={item.title}>
-                            {item.title}
-                          </p>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wide shrink-0 border ${
-                              String(item.source || '').toLowerCase().includes('pixabay')
-                                ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40'
-                                : 'bg-cyan-950/70 text-cyan-300 border-cyan-500/40'
-                            }`}
-                          >
-                            {item.source || 'Online'}
-                          </span>
-                        </div>
-                        <p className="text-[9px] text-slate-400 truncate">
-                          {item.author} {item.duration > 0 ? `• ${item.duration}s` : ''}
-                        </p>
+
+                      {/* Top-left badge */}
+                      <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/80 text-[8px] font-bold uppercase text-slate-200 backdrop-blur-sm">
+                        {stockType === 'video' && item.duration > 0 ? `${item.duration}s` : (item.source || 'Online')}
                       </div>
+
+                      {/* Coupled overlay action buttons */}
+                      <div className="absolute bottom-2 right-1.5 flex items-center gap-1">
+                        {stockType === 'video' && (
+                          <button
+                            type="button"
+                            onClick={() => toggleStockVideo(item)}
+                            className="p-1.5 rounded-lg bg-slate-950/85 hover:bg-slate-800 text-white border border-slate-700/70 backdrop-blur-sm shadow cursor-pointer"
+                            title={isPlayingVideo ? 'Pausar prévia' : 'Assistir prévia'}
+                          >
+                            {isPlayingVideo && previewBuffering ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
+                            ) : isPlayingVideo ? (
+                              <Pause className="w-3.5 h-3.5 text-cyan-300" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5 text-cyan-300" />
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={Boolean(importingStockId)}
+                          onClick={() => handleImportStock(item)}
+                          className="p-1.5 rounded-lg bg-indigo-600/95 hover:bg-indigo-500 text-white shadow cursor-pointer disabled:opacity-50"
+                          title="Baixar e usar no projeto"
+                        >
+                          {isImportingThis ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Coupled progress bar for video preview */}
+                      {stockType === 'video' && (
+                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-slate-900/80">
+                          <div
+                            className="h-full bg-cyan-400 transition-all duration-100"
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
 
-                    {stockType === 'audio' && previewAudioId === item.id && (
-                      <div className="space-y-1">
-                        {previewBuffering && (
-                          <div className="flex items-center gap-1.5 text-[10px] text-cyan-300">
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                            <span>Carregando áudio em buffer...</span>
-                          </div>
-                        )}
-                        {previewError === item.id ? (
-                          <p className="text-[10px] text-rose-400">
-                            Prévia indisponível neste servidor externo.
-                          </p>
-                        ) : (
-                          <audio
-                            src={item.url}
-                            controls
-                            autoPlay
-                            onLoadStart={() => { setPreviewBuffering(true); setPreviewError(null); }}
-                            onWaiting={() => setPreviewBuffering(true)}
-                            onCanPlay={() => setPreviewBuffering(false)}
-                            onPlaying={() => setPreviewBuffering(false)}
-                            onError={() => { setPreviewBuffering(false); setPreviewError(item.id); }}
-                            className="w-full h-7"
-                          />
-                        )}
-                      </div>
-                    )}
-
-                    {stockType === 'video' && previewVideoId === item.id && (
-                      <div className="space-y-1">
-                        {previewBuffering && (
-                          <div className="flex items-center gap-1.5 text-[10px] text-cyan-300">
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                            <span>Carregando vídeo em buffer...</span>
-                          </div>
-                        )}
-                        {previewError === item.id ? (
-                          <p className="text-[10px] text-rose-400">
-                            Prévia indisponível neste formato/link.
-                          </p>
-                        ) : (
-                          <video
-                            key={item.id}
-                            src={item.url}
-                            controls
-                            autoPlay
-                            playsInline
-                            onLoadStart={() => { setPreviewBuffering(true); setPreviewError(null); }}
-                            onLoadedMetadata={(e) => {
-                              e.currentTarget.muted = false;
-                              e.currentTarget.volume = 1.0;
-                            }}
-                            onWaiting={() => setPreviewBuffering(true)}
-                            onCanPlay={(e) => {
-                              setPreviewBuffering(false);
-                              e.currentTarget.muted = false;
-                              e.currentTarget.volume = 1.0;
-                              e.currentTarget.play().catch(() => {});
-                            }}
-                            onPlaying={() => setPreviewBuffering(false)}
-                            onError={() => { setPreviewBuffering(false); setPreviewError(item.id); }}
-                            className="w-full max-h-40 rounded-lg bg-black border border-slate-700"
-                          />
-                        )}
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-1.5">
-                      {stockType === 'audio' && previewAudioId !== item.id && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPreviewError(null);
-                            setPreviewBuffering(true);
-                            setPreviewAudioId(item.id);
-                          }}
-                          className="shrink-0 py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer border border-slate-700/70"
-                        >
-                          <Play className="w-3 h-3 text-emerald-400" />
-                          Ouvir Prévia
-                        </button>
-                      )}
-
-                      {stockType === 'video' && previewVideoId !== item.id && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPreviewError(null);
-                            setPreviewBuffering(true);
-                            setPreviewVideoId(item.id);
-                          }}
-                          className="shrink-0 py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer border border-slate-700/70"
-                        >
-                          <Play className="w-3 h-3 text-cyan-400" />
-                          Assistir Prévia
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        disabled={Boolean(importingStockId)}
-                        onClick={() => handleImportStock(item)}
-                        className="flex-1 min-w-0 py-1.5 px-2.5 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-                      >
-                        {isImportingThis ? (
-                          <>
-                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                            <span className="truncate">Baixando...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Download className="w-3 h-3 shrink-0" />
-                            <span className="truncate">Baixar e Usar no Projeto</span>
-                          </>
-                        )}
-                      </button>
+                    <div className="px-2 py-1 flex items-center justify-between gap-1 bg-slate-950/70">
+                      <span className="text-[10px] font-medium text-slate-300 truncate" title={item.title}>
+                        {previewError === item.id ? 'Erro na prévia' : item.title}
+                      </span>
                     </div>
                   </div>
                 );
