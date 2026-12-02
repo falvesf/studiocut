@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { Volume2, VolumeX, Music, Upload, Trash2, Repeat, Scissors, Sparkles, RefreshCw, Gauge } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
+import KeyframeControl from './KeyframeControl.jsx';
+import { evaluateKeyframes, upsertKeyframe, removeKeyframeNear } from '../utils/keyframeHelper.js';
 
 export default function AudioPanel({
   muteOriginal,
@@ -20,6 +22,7 @@ export default function AudioPanel({
   selectedAudioClipId = null,
   setSelectedAudioClipId = () => {},
   currentTime = 0,
+  setCurrentTime = () => {},
   audioVolume,
   setAudioVolume,
   audioLoop,
@@ -36,11 +39,19 @@ export default function AudioPanel({
   const selectedClipIndex = clips.findIndex(c => c.id === selectedClipId);
   const selectedClip = clips[selectedClipIndex] || clips[0];
 
-  const clipVolume = selectedClip?.volume !== undefined ? selectedClip.volume : 1.0;
+  const clipTimelineStart = selectedClip?.timelineStart !== undefined ? selectedClip.timelineStart : (selectedClip?.start || 0);
+  const clipLocalTime = Math.max(0, currentTime - clipTimelineStart);
+  const clipVolKfs = selectedClip?.keyframes?.volume || [];
+  const baseClipVolume = selectedClip?.volume !== undefined ? selectedClip.volume : 1.0;
+  const clipVolume = evaluateKeyframes(clipVolKfs, clipLocalTime, baseClipVolume);
   const isClipMuted = selectedClip?.muted === true;
   const isAudioExtracted = selectedClip?.audioExtracted === true;
 
   const selectedAudioClip = audioClips.find(c => c.id === selectedAudioClipId) || audioClips[0] || null;
+  const audioTimelineStart = selectedAudioClip?.timelineStart || 0;
+  const audioLocalTime = Math.max(0, currentTime - audioTimelineStart);
+  const audioVolKfs = selectedAudioClip?.keyframes?.volume || [];
+  const effectiveAudioClipVol = evaluateKeyframes(audioVolKfs, audioLocalTime, selectedAudioClip?.volume ?? 1);
 
   const updateSelectedAudioClip = (fields) => {
     if (!selectedAudioClip) return;
@@ -315,8 +326,32 @@ export default function AudioPanel({
                 max="2"
                 step="0.05"
                 value={clipVolume}
-                onChange={(e) => updateSelectedClip({ volume: parseFloat(e.target.value) })}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (clipVolKfs.length > 0) {
+                    updateSelectedClip({
+                      volume: val,
+                      keyframes: { ...(selectedClip.keyframes || {}), volume: upsertKeyframe(clipVolKfs, clipLocalTime, val) }
+                    });
+                  } else {
+                    updateSelectedClip({ volume: val });
+                  }
+                }}
                 className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+              />
+              <KeyframeControl
+                keyframes={clipVolKfs}
+                localTime={clipLocalTime}
+                currentValue={clipVolume}
+                unit="%"
+                formatValue={(v) => String(Math.round(v * 100))}
+                onAddKeyframe={(v) => updateSelectedClip({
+                  keyframes: { ...(selectedClip.keyframes || {}), volume: upsertKeyframe(clipVolKfs, clipLocalTime, v) }
+                })}
+                onRemoveKeyframe={() => updateSelectedClip({
+                  keyframes: { ...(selectedClip.keyframes || {}), volume: removeKeyframeNear(clipVolKfs, clipLocalTime) }
+                })}
+                onJumpToTime={(t) => setCurrentTime(clipTimelineStart + t)}
               />
             </div>
           )}
@@ -422,16 +457,40 @@ export default function AudioPanel({
             <div className="space-y-1">
               <div className="flex justify-between text-slate-400 text-[11px]">
                 <span>Volume do Trecho</span>
-                <span className="font-mono text-emerald-400 font-bold">{Math.round((selectedAudioClip.volume ?? 1) * 100)}%</span>
+                <span className="font-mono text-emerald-400 font-bold">{Math.round(effectiveAudioClipVol * 100)}%</span>
               </div>
               <input
                 type="range"
                 min="0"
                 max="2"
                 step="0.05"
-                value={selectedAudioClip.volume ?? 1}
-                onChange={(e) => updateSelectedAudioClip({ volume: parseFloat(e.target.value) })}
+                value={effectiveAudioClipVol}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (audioVolKfs.length > 0) {
+                    updateSelectedAudioClip({
+                      volume: val,
+                      keyframes: { ...(selectedAudioClip.keyframes || {}), volume: upsertKeyframe(audioVolKfs, audioLocalTime, val) }
+                    });
+                  } else {
+                    updateSelectedAudioClip({ volume: val });
+                  }
+                }}
                 className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+              />
+              <KeyframeControl
+                keyframes={audioVolKfs}
+                localTime={audioLocalTime}
+                currentValue={effectiveAudioClipVol}
+                unit="%"
+                formatValue={(v) => String(Math.round(v * 100))}
+                onAddKeyframe={(v) => updateSelectedAudioClip({
+                  keyframes: { ...(selectedAudioClip.keyframes || {}), volume: upsertKeyframe(audioVolKfs, audioLocalTime, v) }
+                })}
+                onRemoveKeyframe={() => updateSelectedAudioClip({
+                  keyframes: { ...(selectedAudioClip.keyframes || {}), volume: removeKeyframeNear(audioVolKfs, audioLocalTime) }
+                })}
+                onJumpToTime={(t) => setCurrentTime(audioTimelineStart + t)}
               />
             </div>
 

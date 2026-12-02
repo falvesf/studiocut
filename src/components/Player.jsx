@@ -14,6 +14,7 @@ import {
   EyeOff,
   Layers
 } from 'lucide-react';
+import { evaluateKeyframes } from '../utils/keyframeHelper.js';
 
 function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }) {
   const audioRef = useRef(null);
@@ -76,7 +77,8 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
       } catch (e) {}
     }
 
-    let vol = activeAudio.volume !== undefined ? activeAudio.volume : audioVolume;
+    const baseVol = activeAudio.volume !== undefined ? activeAudio.volume : audioVolume;
+    let vol = evaluateKeyframes(activeAudio.keyframes?.volume, elapsedInClip, baseVol);
     const fIn = activeAudio.fadeIn || 0;
     const fOut = activeAudio.fadeOut || 0;
     if (fIn > 0 && elapsedInClip < fIn) {
@@ -161,14 +163,15 @@ function OverlayVideoLayer({
     if (clip.videoUrl && !el.src.endsWith(clip.videoUrl)) {
       el.src = clip.videoUrl;
     }
+    const clipTimelineStart = clip.timelineStart !== undefined ? clip.timelineStart : (clip.start || 0);
+    const localElapsed = Math.max(0, currentTime - clipTimelineStart);
     const speed = clip.speed || 1.0;
     el.playbackRate = speed;
     const isMuted = muteOriginal || trackMuted || clip.muted || clip.audioExtracted;
     el.muted = Boolean(isMuted);
-    el.volume = isMuted ? 0 : Math.min(1, Math.max(0, clip.volume ?? 1));
+    const evalVol = evaluateKeyframes(clip.keyframes?.volume, localElapsed, clip.volume ?? 1);
+    el.volume = isMuted ? 0 : Math.min(1, Math.max(0, evalVol));
 
-    const clipTimelineStart = clip.timelineStart !== undefined ? clip.timelineStart : (clip.start || 0);
-    const localElapsed = Math.max(0, currentTime - clipTimelineStart);
     const targetSrcTime = Math.min(clip.end || 9999, (clip.start || 0) + localElapsed * speed);
     const drift = Math.abs(el.currentTime - targetSrcTime);
     const now = performance.now();
@@ -184,9 +187,10 @@ function OverlayVideoLayer({
     }
   }, [clip, currentTime, isPlaying, muteOriginal, trackMuted]);
 
-  const scaleRatio = (clip.scale || 100) / 100;
-  const transX = clip.posX || 0;
-  const transY = clip.posY || 0;
+  const ovLocalTime = Math.max(0, currentTime - (clip.timelineStart !== undefined ? clip.timelineStart : (clip.start || 0)));
+  const scaleRatio = evaluateKeyframes(clip.keyframes?.scale, ovLocalTime, clip.scale || 100) / 100;
+  const transX = evaluateKeyframes(clip.keyframes?.posX, ovLocalTime, clip.posX || 0);
+  const transY = evaluateKeyframes(clip.keyframes?.posY, ovLocalTime, clip.posY || 0);
 
   return (
     <div
@@ -380,7 +384,8 @@ export default function Player({
         vFadeFactor *= Math.max(0, remainingClip / vFadeOut);
       }
     }
-    const baseClipVol = activeClip?.volume !== undefined ? activeClip.volume : 1.0;
+    const rawClipVol = activeClip?.volume !== undefined ? activeClip.volume : 1.0;
+    const baseClipVol = evaluateKeyframes(activeClip?.keyframes?.volume, elapsedClip, rawClipVol);
     videoRef.current.muted = clipMuted;
     videoRef.current.volume = clipMuted
       ? 0
@@ -491,9 +496,12 @@ export default function Player({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isPlaying, clips, audioClips, duration, currentTime]);
 
-  const scaleRatio = (activeClip?.scale || 100) / 100;
-  const transX = activeClip?.posX || 0;
-  const transY = activeClip?.posY || 0;
+  const activeClipLocalTime = activeClip
+    ? Math.max(0, currentTime - (activeClip.timelineStart !== undefined ? activeClip.timelineStart : (activeClip.start || 0)))
+    : 0;
+  const scaleRatio = evaluateKeyframes(activeClip?.keyframes?.scale, activeClipLocalTime, activeClip?.scale || 100) / 100;
+  const transX = evaluateKeyframes(activeClip?.keyframes?.posX, activeClipLocalTime, activeClip?.posX || 0);
+  const transY = evaluateKeyframes(activeClip?.keyframes?.posY, activeClipLocalTime, activeClip?.posY || 0);
 
   // Interactive drag & resize handlers directly on the Player canvas
   const handleStageClipPointerDown = (e, targetClip) => {
@@ -1130,12 +1138,15 @@ export default function Player({
                   });
                 };
 
+                const subPosX = evaluateKeyframes(activeSub.keyframes?.posX, elapsed, activeSub.posX ?? subtitleStyle.posX ?? 0);
+                const subPosY = evaluateKeyframes(activeSub.keyframes?.posY, elapsed, activeSub.posY ?? subtitleStyle.posY ?? 82);
+
                 return (
                   <div
                     className="absolute pointer-events-none z-30 max-w-[90%]"
                     style={{
-                      left: `${50 + (subtitleStyle.posX ?? 0)}%`,
-                      top: `${subtitleStyle.posY ?? 82}%`,
+                      left: `${50 + subPosX}%`,
+                      top: `${subPosY}%`,
                       transform: `translate(-50%, -50%) translate(${wholeAnim.tx}px, ${wholeAnim.ty}px) scale(${wholeAnim.scale})`,
                       opacity: wholeAnim.opacity
                     }}

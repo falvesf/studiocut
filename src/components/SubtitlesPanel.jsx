@@ -13,6 +13,8 @@ import {
   Wand2
 } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
+import KeyframeControl from './KeyframeControl.jsx';
+import { evaluateKeyframes, upsertKeyframe, removeKeyframeNear } from '../utils/keyframeHelper.js';
 
 export default function SubtitlesPanel({
   subtitles,
@@ -374,38 +376,99 @@ export default function SubtitlesPanel({
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <div className="flex justify-between text-slate-400 text-[10px]">
-                <span>Horizontal (X)</span>
-                <span className="font-mono text-cyan-300">{subtitleStyle.posX ?? 0}%</span>
+          {(() => {
+            const targetSub = subtitles.find(s => s.id === selectedSubtitleId) || subtitles[0] || null;
+            const subStart = targetSub?.start || 0;
+            const subLocalTime = Math.max(0, currentTime - subStart);
+            const subPosXKfs = targetSub?.keyframes?.posX || [];
+            const subPosYKfs = targetSub?.keyframes?.posY || [];
+            const curPosX = Math.round(evaluateKeyframes(subPosXKfs, subLocalTime, targetSub?.posX ?? subtitleStyle.posX ?? 0));
+            const curPosY = Math.round(evaluateKeyframes(subPosYKfs, subLocalTime, targetSub?.posY ?? subtitleStyle.posY ?? 82));
+
+            const updateSubPos = (axis, val) => {
+              if (targetSub && (targetSub.keyframes?.[axis]?.length > 0)) {
+                setSubtitles(prev => prev.map(s => s.id === targetSub.id ? {
+                  ...s,
+                  [axis]: val,
+                  keyframes: { ...(s.keyframes || {}), [axis]: upsertKeyframe(s.keyframes[axis], subLocalTime, val) }
+                } : s));
+              } else {
+                setSubtitleStyle(prev => ({ ...prev, [axis]: val }));
+                if (targetSub) {
+                  setSubtitles(prev => prev.map(s => s.id === targetSub.id ? { ...s, [axis]: val } : s));
+                }
+              }
+            };
+
+            return (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <div className="flex justify-between text-slate-400 text-[10px]">
+                    <span>Horizontal (X)</span>
+                    <span className="font-mono text-cyan-300">{curPosX}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="-40"
+                    max="40"
+                    step="1"
+                    value={curPosX}
+                    onChange={(e) => updateSubPos('posX', parseInt(e.target.value))}
+                    className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+                  />
+                  {targetSub && (
+                    <KeyframeControl
+                      keyframes={subPosXKfs}
+                      localTime={subLocalTime}
+                      currentValue={curPosX}
+                      unit="%"
+                      onAddKeyframe={(v) => setSubtitles(prev => prev.map(s => s.id === targetSub.id ? {
+                        ...s,
+                        keyframes: { ...(s.keyframes || {}), posX: upsertKeyframe(subPosXKfs, subLocalTime, v) }
+                      } : s))}
+                      onRemoveKeyframe={() => setSubtitles(prev => prev.map(s => s.id === targetSub.id ? {
+                        ...s,
+                        keyframes: { ...(s.keyframes || {}), posX: removeKeyframeNear(subPosXKfs, subLocalTime) }
+                      } : s))}
+                      onJumpToTime={(t) => jumpTo(subStart + t)}
+                    />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-slate-400 text-[10px]">
+                    <span>Vertical (Y)</span>
+                    <span className="font-mono text-cyan-300">{curPosY}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="10"
+                    max="90"
+                    step="1"
+                    value={curPosY}
+                    onChange={(e) => updateSubPos('posY', parseInt(e.target.value))}
+                    className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+                  />
+                  {targetSub && (
+                    <KeyframeControl
+                      keyframes={subPosYKfs}
+                      localTime={subLocalTime}
+                      currentValue={curPosY}
+                      unit="%"
+                      onAddKeyframe={(v) => setSubtitles(prev => prev.map(s => s.id === targetSub.id ? {
+                        ...s,
+                        keyframes: { ...(s.keyframes || {}), posY: upsertKeyframe(subPosYKfs, subLocalTime, v) }
+                      } : s))}
+                      onRemoveKeyframe={() => setSubtitles(prev => prev.map(s => s.id === targetSub.id ? {
+                        ...s,
+                        keyframes: { ...(s.keyframes || {}), posY: removeKeyframeNear(subPosYKfs, subLocalTime) }
+                      } : s))}
+                      onJumpToTime={(t) => jumpTo(subStart + t)}
+                    />
+                  )}
+                </div>
               </div>
-              <input
-                type="range"
-                min="-40"
-                max="40"
-                step="1"
-                value={subtitleStyle.posX ?? 0}
-                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, posX: parseInt(e.target.value) }))}
-                className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
-              />
-            </div>
-            <div className="space-y-1">
-              <div className="flex justify-between text-slate-400 text-[10px]">
-                <span>Vertical (Y)</span>
-                <span className="font-mono text-cyan-300">{subtitleStyle.posY ?? 82}%</span>
-              </div>
-              <input
-                type="range"
-                min="10"
-                max="90"
-                step="1"
-                value={subtitleStyle.posY ?? 82}
-                onChange={(e) => setSubtitleStyle(prev => ({ ...prev, posY: parseInt(e.target.value) }))}
-                className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
-              />
-            </div>
-          </div>
+            );
+          })()}
         </div>
 
         {/* Entry / Exit Animations */}

@@ -595,6 +595,29 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   return header + events;
 }
 
+function buildFfmpegPiecewiseExpr(keyframes, fallbackValue, scaleFactor = 1, timeOffset = 0) {
+  if (!Array.isArray(keyframes) || keyframes.length === 0) {
+    return (Number(fallbackValue) * scaleFactor).toFixed(4);
+  }
+  const sorted = [...keyframes].sort((a, b) => a.t - b.t);
+  if (sorted.length === 1) {
+    return (Number(sorted[0].v) * scaleFactor).toFixed(4);
+  }
+  let expr = (Number(sorted[sorted.length - 1].v) * scaleFactor).toFixed(4);
+  for (let i = sorted.length - 2; i >= 0; i--) {
+    const t1 = (Number(sorted[i].t) + timeOffset).toFixed(3);
+    const t2 = (Number(sorted[i + 1].t) + timeOffset).toFixed(3);
+    const v1 = (Number(sorted[i].v) * scaleFactor).toFixed(4);
+    const v2 = (Number(sorted[i + 1].v) * scaleFactor).toFixed(4);
+    const dt = Math.max(0.001, Number(sorted[i + 1].t) - Number(sorted[i].t)).toFixed(3);
+    const segExpr = `${v1}+(${v2}-(${v1}))*(t-${t1})/${dt}`;
+    expr = `if(lt(t,${t2}),${segExpr},${expr})`;
+  }
+  const t0 = (Number(sorted[0].t) + timeOffset).toFixed(3);
+  const v0 = (Number(sorted[0].v) * scaleFactor).toFixed(4);
+  return `if(lt(t,${t0}),${v0},${expr})`;
+}
+
 function buildAtempoFilter(speed) {
   if (!speed || speed === 1.0) return '';
   let s = speed;
@@ -871,9 +894,12 @@ export function executeRender({
         vFilters += `,settb=AVTB,fps=30`;
       }
 
-      // Per-Clip Audio Volume & Track Mute
+      // Per-Clip Audio Volume & Track Mute (supports Keyframes)
       if (mutedTrackIds.has(c.trackId) || c.muted) {
         aFilters += `,volume=0`;
+      } else if (c.keyframes?.volume?.length > 0) {
+        const volExpr = buildFfmpegPiecewiseExpr(c.keyframes.volume, c.volume ?? 1.0);
+        aFilters += `,volume='${volExpr}':eval=frame`;
       } else if (c.volume !== undefined && c.volume !== 1.0) {
         aFilters += `,volume=${c.volume}`;
       }
@@ -966,8 +992,14 @@ export function executeRender({
         ovFilters += `,setsar=1,setpts=PTS+${ovStart.toFixed(3)}/TB`;
 
         filterParts.push(`[${vSrc}:v]${ovFilters}[${ovLabel}]`);
+        const xExpr = ov.keyframes?.posX?.length > 0
+          ? `(W-w)/2+(${buildFfmpegPiecewiseExpr(ov.keyframes.posX, ov.posX || 0, 0.01, ovStart)})*W`
+          : `(W-w)/2+(${ovPosX}*W)`;
+        const yExpr = ov.keyframes?.posY?.length > 0
+          ? `(H-h)/2+(${buildFfmpegPiecewiseExpr(ov.keyframes.posY, ov.posY || 0, 0.01, ovStart)})*H`
+          : `(H-h)/2+(${ovPosY}*H)`;
         filterParts.push(
-          `[${baseVideoTarget}][${ovLabel}]overlay=x='(W-w)/2+(${ovPosX}*W)':y='(H-h)/2+(${ovPosY}*H)':enable='between(t,${ovStart.toFixed(3)},${ovEnd.toFixed(3)})':eof_action=pass[${outLabel}]`
+          `[${baseVideoTarget}][${ovLabel}]overlay=x='${xExpr}':y='${yExpr}':enable='between(t,${ovStart.toFixed(3)},${ovEnd.toFixed(3)})':eof_action=pass[${outLabel}]`
         );
         baseVideoTarget = outLabel;
       });
@@ -1118,7 +1150,12 @@ export function executeRender({
         'asetpts=PTS-STARTPTS'
       ];
       if (Math.abs(aSpeed - 1.0) > 0.01) chain.push(`atempo=${aSpeed}`);
-      if (aVol !== 1.0) chain.push(`volume=${aVol}`);
+      if (ac.keyframes?.volume?.length > 0) {
+        const volExpr = buildFfmpegPiecewiseExpr(ac.keyframes.volume, aVol);
+        chain.push(`volume='${volExpr}':eval=frame`);
+      } else if (aVol !== 1.0) {
+        chain.push(`volume=${aVol}`);
+      }
       if (ac.fadeIn > 0) chain.push(`afade=t=in:st=0:d=${ac.fadeIn}`);
       if (ac.fadeOut > 0 && aDurOut > ac.fadeOut) {
         chain.push(`afade=t=out:st=${(aDurOut - ac.fadeOut).toFixed(3)}:d=${ac.fadeOut}`);

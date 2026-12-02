@@ -1353,6 +1353,8 @@ export default function App() {
                 clips={clips}
                 setClips={setClips}
                 selectedClipId={selectedClipId}
+                currentTime={currentTime}
+                setCurrentTime={setCurrentTime}
                 videoInfo={videoInfo}
                 targetAspect={targetAspect}
                 enhancement={enhancement}
@@ -1399,6 +1401,7 @@ export default function App() {
                 selectedAudioClipId={selectedAudioClipId}
                 setSelectedAudioClipId={setSelectedAudioClipId}
                 currentTime={currentTime}
+                setCurrentTime={setCurrentTime}
                 audioVolume={audioVolume}
                 setAudioVolume={setAudioVolume}
                 audioLoop={audioLoop}

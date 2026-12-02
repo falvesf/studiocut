@@ -1,10 +1,14 @@
 import React from 'react';
 import { ZoomIn, Move, RotateCcw, Maximize, Sparkles, Zap, Crosshair, Check, Eye } from 'lucide-react';
+import KeyframeControl from './KeyframeControl.jsx';
+import { evaluateKeyframes, upsertKeyframe, removeKeyframeNear } from '../utils/keyframeHelper.js';
 
 export default function TransformPanel({
   clips,
   setClips,
   selectedClipId,
+  currentTime = 0,
+  setCurrentTime = () => {},
   videoInfo,
   targetAspect = 'auto',
   enhancement = 'none',
@@ -13,14 +17,54 @@ export default function TransformPanel({
   const selectedClipIndex = clips.findIndex(c => c.id === selectedClipId);
   const selectedClip = clips[selectedClipIndex] || clips[0];
 
-  const currentScale = selectedClip?.scale !== undefined ? selectedClip.scale : 100;
-  const currentPosX = selectedClip?.posX !== undefined ? selectedClip.posX : 0;
-  const currentPosY = selectedClip?.posY !== undefined ? selectedClip.posY : 0;
+  const clipTimelineStart = selectedClip?.timelineStart !== undefined ? selectedClip.timelineStart : (selectedClip?.start || 0);
+  const localTime = Math.max(0, currentTime - clipTimelineStart);
+
+  const scaleKeyframes = selectedClip?.keyframes?.scale || [];
+  const posXKeyframes = selectedClip?.keyframes?.posX || [];
+  const posYKeyframes = selectedClip?.keyframes?.posY || [];
+
+  const baseScale = selectedClip?.scale !== undefined ? selectedClip.scale : 100;
+  const basePosX = selectedClip?.posX !== undefined ? selectedClip.posX : 0;
+  const basePosY = selectedClip?.posY !== undefined ? selectedClip.posY : 0;
+
+  const currentScale = Math.round(evaluateKeyframes(scaleKeyframes, localTime, baseScale));
+  const currentPosX = Math.round(evaluateKeyframes(posXKeyframes, localTime, basePosX));
+  const currentPosY = Math.round(evaluateKeyframes(posYKeyframes, localTime, basePosY));
   const currentEnhancement = selectedClip?.enhancement || enhancement || 'none';
 
   const updateSelectedClip = (fields) => {
     if (!selectedClip) return;
     setClips(prev => prev.map(c => c.id === selectedClip.id ? { ...c, ...fields } : c));
+  };
+
+  const updatePropWithKeyframe = (prop, value) => {
+    if (!selectedClip) return;
+    const existingKfs = selectedClip.keyframes?.[prop] || [];
+    if (existingKfs.length > 0) {
+      updateSelectedClip({
+        [prop]: value,
+        keyframes: { ...(selectedClip.keyframes || {}), [prop]: upsertKeyframe(existingKfs, localTime, value) }
+      });
+    } else {
+      updateSelectedClip({ [prop]: value });
+    }
+  };
+
+  const addPropKeyframe = (prop, value) => {
+    if (!selectedClip) return;
+    const existingKfs = selectedClip.keyframes?.[prop] || [];
+    updateSelectedClip({
+      keyframes: { ...(selectedClip.keyframes || {}), [prop]: upsertKeyframe(existingKfs, localTime, value) }
+    });
+  };
+
+  const removePropKeyframe = (prop) => {
+    if (!selectedClip) return;
+    const existingKfs = selectedClip.keyframes?.[prop] || [];
+    updateSelectedClip({
+      keyframes: { ...(selectedClip.keyframes || {}), [prop]: removeKeyframeNear(existingKfs, localTime) }
+    });
   };
 
   const handleReset = () => {
@@ -135,7 +179,7 @@ export default function TransformPanel({
                 min="20"
                 max="800"
                 value={currentScale}
-                onChange={(e) => updateSelectedClip({ scale: Math.max(20, Math.min(800, parseInt(e.target.value) || 100)) })}
+                onChange={(e) => updatePropWithKeyframe('scale', Math.max(20, Math.min(800, parseInt(e.target.value) || 100)))}
                 className="w-12 bg-transparent text-right font-mono text-indigo-300 font-bold focus:outline-none"
               />
               <span className="font-mono text-indigo-400 font-bold">%</span>
@@ -148,8 +192,18 @@ export default function TransformPanel({
             max="800"
             step="1"
             value={currentScale}
-            onChange={(e) => updateSelectedClip({ scale: parseInt(e.target.value) })}
+            onChange={(e) => updatePropWithKeyframe('scale', parseInt(e.target.value))}
             className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-indigo-500 hover:accent-cyan-400 transition"
+          />
+
+          <KeyframeControl
+            keyframes={scaleKeyframes}
+            localTime={localTime}
+            currentValue={currentScale}
+            unit="%"
+            onAddKeyframe={(v) => addPropKeyframe('scale', v)}
+            onRemoveKeyframe={() => removePropKeyframe('scale')}
+            onJumpToTime={(t) => setCurrentTime(clipTimelineStart + t)}
           />
 
           {/* Quick Scale Preset Pills */}
@@ -194,8 +248,17 @@ export default function TransformPanel({
             max="150"
             step="1"
             value={currentPosX}
-            onChange={(e) => updateSelectedClip({ posX: parseInt(e.target.value) })}
+            onChange={(e) => updatePropWithKeyframe('posX', parseInt(e.target.value))}
             className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-cyan-400"
+          />
+          <KeyframeControl
+            keyframes={posXKeyframes}
+            localTime={localTime}
+            currentValue={currentPosX}
+            unit="%"
+            onAddKeyframe={(v) => addPropKeyframe('posX', v)}
+            onRemoveKeyframe={() => removePropKeyframe('posX')}
+            onJumpToTime={(t) => setCurrentTime(clipTimelineStart + t)}
           />
           <div className="flex justify-between text-[10px] text-slate-500 font-mono">
             <span>-150% (Esquerda)</span>
@@ -226,8 +289,17 @@ export default function TransformPanel({
             max="150"
             step="1"
             value={currentPosY}
-            onChange={(e) => updateSelectedClip({ posY: parseInt(e.target.value) })}
+            onChange={(e) => updatePropWithKeyframe('posY', parseInt(e.target.value))}
             className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-cyan-400"
+          />
+          <KeyframeControl
+            keyframes={posYKeyframes}
+            localTime={localTime}
+            currentValue={currentPosY}
+            unit="%"
+            onAddKeyframe={(v) => addPropKeyframe('posY', v)}
+            onRemoveKeyframe={() => removePropKeyframe('posY')}
+            onJumpToTime={(t) => setCurrentTime(clipTimelineStart + t)}
           />
           <div className="flex justify-between text-[10px] text-slate-500 font-mono">
             <span>-150% (Cima)</span>
