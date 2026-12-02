@@ -447,8 +447,8 @@ export default function Player({
       isClipActiveAtNow(c)
     );
 
-    // Active subtitle
-    const activeSub = subtitles.find(
+    // All active subtitles at currentTime (supports multiple simultaneous texts/subtitles)
+    const activeSubs = subtitles.filter(
       s => currentTime >= s.start && currentTime <= s.end
     );
 
@@ -1358,8 +1358,8 @@ export default function Player({
                   </div>
                 ) : null}
 
-                {/* Subtitle Overlay Live Preview (CapCut-style + Phrase/Word/Char Animations) */}
-                {activeSub && (() => {
+                {/* Subtitle Overlay Live Preview (CapCut-style + Multiple Simultaneous Texts) */}
+                {activeSubs.map((activeSub) => {
                   const dur = Math.max(0.1, (activeSub.end || 0) - (activeSub.start || 0));
                   const animIn = subtitleStyle.animIn || 'pop';
                   const animOut = subtitleStyle.animOut || 'fade';
@@ -1473,6 +1473,7 @@ export default function Player({
 
                   return (
                     <div
+                      key={activeSub.id}
                       onPointerDown={(e) => handleSubtitlePointerDown(e, activeSub)}
                       className={`absolute z-30 max-w-[90%] cursor-move select-none ${isSubSelected ? 'ring-2 ring-purple-400 rounded-lg shadow-[0_0_16px_rgba(192,132,252,0.4)]' : ''
                         }`}
@@ -1532,7 +1533,7 @@ export default function Player({
                   }
                   </div>
             );
-              })()}
+              })}
 
             {/* Badges Overlay */}
             <div className="absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none z-20">

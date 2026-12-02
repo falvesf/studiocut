@@ -324,6 +324,26 @@ export default function Timeline({
     });
   };
 
+  // Universal Magnetic Snap Points across all Video/Object clips, Subtitles, Audio clips & Playhead
+  const getSnapPoints = (excludeId = null) => {
+    const pts = [0, currentTime];
+    clipsWithTimeline.forEach(c => {
+      if (c.id === excludeId) return;
+      pts.push(c.timelineStart, c.timelineEnd);
+    });
+    subtitles.forEach(s => {
+      if (s.id === excludeId) return;
+      pts.push(s.start || 0, s.end || 0);
+    });
+    audioClips.forEach(a => {
+      if (a.id === excludeId) return;
+      const aStart = a.timelineStart || 0;
+      const aDur = Math.max(0.1, ((a.end || a.duration || 10) - (a.start || 0)) / (a.speed || 1));
+      pts.push(aStart, aStart + aDur);
+    });
+    return pts;
+  };
+
   // Drag horizontally (timelineStart) and vertically (between audioTracks) for audio clips
   const handleAudioClipDragStart = (e, ac) => {
     if (e.button !== 0 || isDraggingTrim.current) return;
@@ -342,11 +362,8 @@ export default function Timeline({
     const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
     const pxPerSec = rect.width / timelineViewDuration;
     const snapThresholdSec = 10 / Math.max(1, pxPerSec);
-
-    const snapTargets = [0, currentTime];
-    clipsWithTimeline.forEach((c) => {
-      snapTargets.push(c.timelineStart, c.timelineEnd);
-    });
+    const acDur = Math.max(0.1, ((ac.end || ac.duration || 10) - (ac.start || 0)) / (ac.speed || 1));
+    const snapTargets = getSnapPoints(ac.id);
 
     const onPointerMove = (moveEvent) => {
       const deltaSec = (moveEvent.clientX - startX) / pxPerSec;
@@ -355,6 +372,10 @@ export default function Timeline({
       for (const target of snapTargets) {
         if (Math.abs(nextStart - target) < snapThresholdSec) {
           nextStart = target;
+          snapped = target;
+          break;
+        } else if (Math.abs((nextStart + acDur) - target) < snapThresholdSec) {
+          nextStart = Math.max(0, target - acDur);
           snapped = target;
           break;
         }
@@ -415,24 +436,49 @@ export default function Timeline({
     const contentEl = timelineContentRef.current || trackAreaRef.current;
     const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
     const pxPerSec = rect.width / timelineViewDuration;
+    const snapThresholdSec = 10 / Math.max(1, pxPerSec);
+    const snapTargets = getSnapPoints(ac.id);
 
     const onPointerMove = (moveEvent) => {
       const deltaTimelineSec = (moveEvent.clientX - startX) / pxPerSec;
       const deltaSourceSec = deltaTimelineSec * speed;
 
       if (edge === 'left') {
-        const clampedStart = Math.max(0, Math.min(origEnd - 0.2 * speed, origStart + deltaSourceSec));
+        let nextTimelineStart = Math.max(0, origTimelineStart + deltaTimelineSec);
+        let snapped = null;
+        for (const t of snapTargets) {
+          if (Math.abs(nextTimelineStart - t) <= snapThresholdSec) {
+            nextTimelineStart = t;
+            snapped = t;
+            break;
+          }
+        }
+        setSnapGuideTime(snapped);
+        const snappedDeltaSource = (nextTimelineStart - origTimelineStart) * speed;
+        const clampedStart = Math.max(0, Math.min(origEnd - 0.2 * speed, origStart + snappedDeltaSource));
         const actualDeltaTimeline = (clampedStart - origStart) / speed;
-        const nextTimelineStart = Math.max(0, origTimelineStart + actualDeltaTimeline);
-        setAudioClips(prev => prev.map(item => item.id === ac.id ? { ...item, start: clampedStart, timelineStart: nextTimelineStart } : item));
+        const finalTimelineStart = Math.max(0, origTimelineStart + actualDeltaTimeline);
+        setAudioClips(prev => prev.map(item => item.id === ac.id ? { ...item, start: clampedStart, timelineStart: finalTimelineStart } : item));
       } else {
-        const clampedEnd = Math.min(maxDur, Math.max(origStart + 0.2 * speed, origEnd + deltaSourceSec));
+        const origTimelineEnd = origTimelineStart + (origEnd - origStart) / speed;
+        let nextTimelineEnd = Math.max(origTimelineStart + 0.2, origTimelineEnd + deltaTimelineSec);
+        let snapped = null;
+        for (const t of snapTargets) {
+          if (Math.abs(nextTimelineEnd - t) <= snapThresholdSec) {
+            nextTimelineEnd = t;
+            snapped = t;
+            break;
+          }
+        }
+        setSnapGuideTime(snapped);
+        const clampedEnd = Math.min(maxDur, Math.max(origStart + 0.2 * speed, origStart + (nextTimelineEnd - origTimelineStart) * speed));
         setAudioClips(prev => prev.map(item => item.id === ac.id ? { ...item, end: clampedEnd } : item));
       }
     };
 
     const onPointerUp = () => {
       isDraggingTrim.current = null;
+      setSnapGuideTime(null);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };
@@ -573,14 +619,8 @@ export default function Timeline({
         }
       }
 
-      // Snap points: 0s, needle, and ONLY clips on the target track (prevents being sucked into other tracks)
-      const snapPoints = [0, currentTime];
-      clipsWithTimeline.forEach(other => {
-        if (other.id !== clip.id && (other.trackId || 'track_1') === targetTrackId) {
-          snapPoints.push(other.timelineStart);
-          snapPoints.push(other.timelineEnd);
-        }
-      });
+      // Snap points across all tracks (clips, subtitles, audio, needle)
+      const snapPoints = getSnapPoints(clip.id);
 
       // Snap threshold: 12 pixels in seconds
       const snapThresholdSec = 12 / pxPerSec;
@@ -691,33 +731,58 @@ export default function Timeline({
     const origTimelineStart = clip.timelineStart || 0;
     const contentEl = timelineContentRef.current || trackAreaRef.current;
     const pxPerSec = (contentEl?.getBoundingClientRect().width || 1000) / timelineViewDuration;
+    const snapThresholdSec = 10 / Math.max(1, pxPerSec);
+    const snapTargets = getSnapPoints(clip.id);
+    const speed = clip.speed || 1.0;
 
     isDraggingTrim.current = { clipId: clip.id, edge };
 
     const onPointerMove = (moveEvent) => {
       const deltaPx = moveEvent.clientX - startX;
-      const deltaSec = (deltaPx / pxPerSec) * (clip.speed || 1.0);
+      const deltaTimelineSec = deltaPx / pxPerSec;
 
-      setClips(prev => prev.map(c => {
-        if (c.id !== clip.id) return c;
-
-        if (edge === 'left') {
-          const newStart = Math.max(0, Math.min(origEnd - 0.2, origStart + deltaSec));
-          const actualShift = (newStart - origStart) / (clip.speed || 1.0);
+      if (edge === 'left') {
+        let targetTimelineStart = Math.max(0, origTimelineStart + deltaTimelineSec);
+        let snapped = null;
+        for (const t of snapTargets) {
+          if (Math.abs(targetTimelineStart - t) <= snapThresholdSec) {
+            targetTimelineStart = t;
+            snapped = t;
+            break;
+          }
+        }
+        setSnapGuideTime(snapped);
+        const effectiveDeltaSec = (targetTimelineStart - origTimelineStart) * speed;
+        setClips(prev => prev.map(c => {
+          if (c.id !== clip.id) return c;
+          const newStart = Math.max(0, Math.min(origEnd - 0.2, origStart + effectiveDeltaSec));
+          const actualShift = (newStart - origStart) / speed;
           return {
             ...c,
             start: newStart,
             timelineStart: Math.max(0, origTimelineStart + actualShift)
           };
-        } else {
-          const newEnd = Math.max(origStart + 0.2, origEnd + deltaSec);
-          return { ...c, end: newEnd };
+        }));
+      } else {
+        const origTimelineEnd = origTimelineStart + (origEnd - origStart) / speed;
+        let targetTimelineEnd = Math.max(origTimelineStart + 0.2, origTimelineEnd + deltaTimelineSec);
+        let snapped = null;
+        for (const t of snapTargets) {
+          if (Math.abs(targetTimelineEnd - t) <= snapThresholdSec) {
+            targetTimelineEnd = t;
+            snapped = t;
+            break;
+          }
         }
-      }));
+        setSnapGuideTime(snapped);
+        const newEnd = Math.max(origStart + 0.2, origStart + (targetTimelineEnd - origTimelineStart) * speed);
+        setClips(prev => prev.map(c => c.id === clip.id ? { ...c, end: newEnd } : c));
+      }
     };
 
     const onPointerUp = () => {
       isDraggingTrim.current = null;
+      setSnapGuideTime(null);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       pushHistorySnapshot(clips, tracks, clip.id);
@@ -981,17 +1046,32 @@ export default function Timeline({
     const contentEl = timelineContentRef.current || trackAreaRef.current;
     const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
     const pxPerSec = rect.width / timelineViewDuration;
+    const snapThresholdSec = 10 / Math.max(1, pxPerSec);
+    const snapTargets = getSnapPoints(sub.id);
 
     const onPointerMove = (moveEvent) => {
       const deltaX = moveEvent.clientX - startX;
-      const newStart = Math.max(0, origStart + deltaX / pxPerSec);
-      const snappedStart = Math.round(newStart * 20) / 20;
+      let snappedStart = Math.max(0, origStart + deltaX / pxPerSec);
+      let guide = null;
+      for (const t of snapTargets) {
+        if (Math.abs(snappedStart - t) <= snapThresholdSec) {
+          snappedStart = t;
+          guide = t;
+          break;
+        } else if (Math.abs((snappedStart + subDur) - t) <= snapThresholdSec) {
+          snappedStart = Math.max(0, t - subDur);
+          guide = t;
+          break;
+        }
+      }
+      setSnapGuideTime(guide);
       setSubtitles(prev =>
         prev.map(s => s.id === sub.id ? { ...s, start: snappedStart, end: snappedStart + subDur } : s)
       );
     };
 
     const onPointerUp = () => {
+      setSnapGuideTime(null);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };
@@ -1014,25 +1094,44 @@ export default function Timeline({
     const contentEl = timelineContentRef.current || trackAreaRef.current;
     const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
     const pxPerSec = rect.width / timelineViewDuration;
+    const snapThresholdSec = 10 / Math.max(1, pxPerSec);
+    const snapTargets = getSnapPoints(sub.id);
 
     const onPointerMove = (moveEvent) => {
       const deltaTime = (moveEvent.clientX - startX) / pxPerSec;
+      let guide = null;
+      let nextVal = 0;
+      if (edge === 'left') {
+        nextVal = Math.max(0, Math.min(origEnd - 0.2, origStart + deltaTime));
+        for (const t of snapTargets) {
+          if (Math.abs(nextVal - t) <= snapThresholdSec) {
+            nextVal = Math.min(origEnd - 0.2, t);
+            guide = t;
+            break;
+          }
+        }
+      } else {
+        nextVal = Math.max(origStart + 0.2, origEnd + deltaTime);
+        for (const t of snapTargets) {
+          if (Math.abs(nextVal - t) <= snapThresholdSec) {
+            nextVal = Math.max(origStart + 0.2, t);
+            guide = t;
+            break;
+          }
+        }
+      }
+      setSnapGuideTime(guide);
       setSubtitles(prev =>
         prev.map(s => {
           if (s.id !== sub.id) return s;
-          if (edge === 'left') {
-            const nextStart = Math.max(0, Math.min(origEnd - 0.2, origStart + deltaTime));
-            return { ...s, start: Math.round(nextStart * 20) / 20 };
-          } else {
-            const nextEnd = Math.max(origStart + 0.2, origEnd + deltaTime);
-            return { ...s, end: Math.round(nextEnd * 20) / 20 };
-          }
+          return edge === 'left' ? { ...s, start: nextVal } : { ...s, end: nextVal };
         })
       );
     };
 
     const onPointerUp = () => {
       isDraggingTrim.current = null;
+      setSnapGuideTime(null);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };
@@ -2018,13 +2117,34 @@ export default function Timeline({
               >
                 + Texto / Legenda — Clique para adicionar no cursor
               </div>
-            ) : (
-              subtitles.map((sub) => {
+            ) : (() => {
+              // Stack overlapping subtitles into visual sub-lanes so none hide each other
+              const sortedSubs = [...subtitles].sort((a, b) => (a.start || 0) - (b.start || 0));
+              const laneEnds = [];
+              const laneMap = new Map();
+              sortedSubs.forEach(s => {
+                const st = s.start || 0;
+                const en = s.end || st + 2;
+                let lane = laneEnds.findIndex(endT => st >= endT - 0.05);
+                if (lane === -1) {
+                  lane = laneEnds.length;
+                  laneEnds.push(en);
+                } else {
+                  laneEnds[lane] = en;
+                }
+                laneMap.set(s.id, lane);
+              });
+              const totalLanes = Math.max(1, laneEnds.length);
+
+              return subtitles.map((sub) => {
                 const sStart = Math.max(0, sub.start || 0);
                 const sDur = Math.max(0.2, (sub.end || sStart + 2) - sStart);
                 const leftPct = Math.max(0, Math.min(100, (sStart / timelineViewDuration) * 100));
                 const widthPct = Math.max(1.5, Math.min(100 - leftPct, (sDur / timelineViewDuration) * 100));
                 const isSelected = sub.id === selectedSubtitleId;
+                const lane = laneMap.get(sub.id) || 0;
+                const laneHeightPct = 100 / Math.min(2, totalLanes);
+                const topPct = (lane % 2) * laneHeightPct;
 
                 return (
                   <div
@@ -2037,11 +2157,16 @@ export default function Timeline({
                       setSelectedSubtitleId(sub.id);
                       setActiveTab('subtitles');
                     }}
-                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                    className={`absolute top-1 bottom-1 rounded-md overflow-hidden select-none cursor-grab active:cursor-grabbing group transition-shadow flex items-center ${
+                    style={{
+                      left: `${leftPct}%`,
+                      width: `${widthPct}%`,
+                      top: totalLanes > 1 ? `calc(${topPct}% + 2px)` : '4px',
+                      height: totalLanes > 1 ? `calc(${laneHeightPct}% - 4px)` : 'calc(100% - 8px)'
+                    }}
+                    className={`absolute rounded-md overflow-hidden select-none cursor-grab active:cursor-grabbing group transition-shadow flex items-center ${
                       isSelected
-                        ? 'bg-purple-900/90 border-2 border-purple-400 shadow-[0_0_12px_rgba(192,132,252,0.45)] z-10'
-                        : 'bg-gradient-to-r from-purple-900/75 to-indigo-900/75 border border-purple-500/50 hover:border-purple-400'
+                        ? 'bg-purple-900/90 border-2 border-purple-400 shadow-[0_0_12px_rgba(192,132,252,0.45)] z-20'
+                        : 'bg-gradient-to-r from-purple-900/75 to-indigo-900/75 border border-purple-500/50 hover:border-purple-400 z-10'
                     }`}
                     title={`${sub.text} (${sStart.toFixed(1)}s - ${(sStart + sDur).toFixed(1)}s)`}
                   >
@@ -2065,8 +2190,8 @@ export default function Timeline({
                     />
                   </div>
                 );
-              })
-            )}
+              });
+            })()}
           </div>
 
           {/* Drop Zone: Soltar aqui para criar nova camada acima */}
