@@ -1034,7 +1034,7 @@ export default function App() {
     setSelectedAudioClipId(null);
     setSelectedClipId(bgClip.id);
     setBackgroundLayer(null);
-    pushHistory(nextClips, nextTracks, bgClip.id);
+    pushHistorySnapshot(nextClips, nextTracks, bgClip.id);
     setActiveTab('transform');
   };
 
@@ -1131,7 +1131,7 @@ export default function App() {
     setSelectedAudioClipId(null);
     setSelectedClipId(logoClip.id);
     setLogoOverlay(prev => ({ ...prev, enabled: false }));
-    pushHistory(nextClips, nextTracks, logoClip.id);
+    pushHistorySnapshot(nextClips, nextTracks, logoClip.id);
     setActiveTab('overlay');
   };
 

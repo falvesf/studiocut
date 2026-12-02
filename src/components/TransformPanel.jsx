@@ -413,6 +413,63 @@ export default function TransformPanel({
               </button>
             </div>
           </div>
+
+          {/* Entry / Exit Animations for Objects, Photos & Videos */}
+          <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+            <span className="text-[11px] font-bold text-slate-200 flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-purple-400" />
+              Animação de Entrada & Saída
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] text-slate-400 block mb-1">Entrada</label>
+                <select
+                  value={selectedClip?.animIn || 'none'}
+                  onChange={(e) => updateSelectedClip({ animIn: e.target.value })}
+                  className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
+                >
+                  <option value="none">Nenhuma</option>
+                  <option value="fade">Fade In (Suave)</option>
+                  <option value="pop">Pop / Zoom</option>
+                  <option value="slide-up">Slide Cima</option>
+                  <option value="slide-down">Slide Baixo</option>
+                  <option value="slide-left">Slide Esq.</option>
+                  <option value="slide-right">Slide Dir.</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] text-slate-400 block mb-1">Saída</label>
+                <select
+                  value={selectedClip?.animOut || 'none'}
+                  onChange={(e) => updateSelectedClip({ animOut: e.target.value })}
+                  className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
+                >
+                  <option value="none">Nenhuma</option>
+                  <option value="fade">Fade Out (Suave)</option>
+                  <option value="pop">Pop / Zoom</option>
+                  <option value="slide-up">Slide Cima</option>
+                  <option value="slide-down">Slide Baixo</option>
+                </select>
+              </div>
+            </div>
+            {((selectedClip?.animIn && selectedClip.animIn !== 'none') || (selectedClip?.animOut && selectedClip.animOut !== 'none')) && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>Duração da Animação</span>
+                  <span className="font-mono text-purple-300 font-bold">{(selectedClip?.animDuration ?? 0.4).toFixed(2)}s</span>
+                </div>
+                <input
+                  type="range"
+                  min="0.1"
+                  max="2.0"
+                  step="0.05"
+                  value={selectedClip?.animDuration ?? 0.4}
+                  onChange={(e) => updateSelectedClip({ animDuration: parseFloat(e.target.value) })}
+                  className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-purple-400"
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

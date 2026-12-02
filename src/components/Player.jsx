@@ -199,9 +199,40 @@ function OverlayVideoLayer({
   }, [clip, currentTime, isPlaying, muteOriginal, trackMuted]);
 
   const ovLocalTime = Math.max(0, currentTime - (clip.timelineStart !== undefined ? clip.timelineStart : (clip.start || 0)));
+  const ovDur = Math.max(0.1, ((clip.end || 5) - (clip.start || 0)) / (clip.speed || 1.0));
   const scaleRatio = evaluateKeyframes(clip.keyframes?.scale, ovLocalTime, clip.scale || 100) / 100;
   const transX = evaluateKeyframes(clip.keyframes?.posX, ovLocalTime, clip.posX || 0);
   const transY = evaluateKeyframes(clip.keyframes?.posY, ovLocalTime, clip.posY || 0);
+
+  // Entry / Exit animation for Object / Overlay clip
+  const ovAnimIn = clip.animIn || 'none';
+  const ovAnimOut = clip.animOut || 'none';
+  const ovMaxSide = (ovAnimIn !== 'none' && ovAnimOut !== 'none') ? ovDur / 2 : ovDur;
+  const ovAnimDur = Math.max(0.05, Math.min(ovMaxSide, clip.animDuration ?? 0.4));
+  const ovInP = Math.min(1, ovLocalTime / ovAnimDur);
+  const ovOutP = Math.min(1, Math.max(0, ovDur - ovLocalTime) / ovAnimDur);
+  let animOpacity = 1;
+  let animScale = 1;
+  let animTx = 0;
+  let animTy = 0;
+  if (ovAnimIn !== 'none' && ovInP < 1) {
+    if (ovAnimIn === 'fade') animOpacity *= ovInP;
+    else if (ovAnimIn === 'pop') {
+      const ease = 1 - Math.pow(1 - ovInP, 3);
+      animScale *= 0.4 + 0.6 * ease + Math.sin(ovInP * Math.PI) * 0.08;
+      animOpacity *= Math.min(1, ovInP * 2);
+    } else if (ovAnimIn === 'slide-up') { animTy += (1 - ovInP) * 20; animOpacity *= ovInP; }
+    else if (ovAnimIn === 'slide-down') { animTy -= (1 - ovInP) * 20; animOpacity *= ovInP; }
+    else if (ovAnimIn === 'slide-left') { animTx += (1 - ovInP) * 25; animOpacity *= ovInP; }
+    else if (ovAnimIn === 'slide-right') { animTx -= (1 - ovInP) * 25; animOpacity *= ovInP; }
+  }
+  if (ovAnimOut !== 'none' && ovOutP < 1) {
+    if (ovAnimOut === 'fade') animOpacity *= ovOutP;
+    else if (ovAnimOut === 'pop') { animScale *= 0.45 + 0.55 * ovOutP; animOpacity *= ovOutP; }
+    else if (ovAnimOut === 'slide-up') { animTy -= (1 - ovOutP) * 20; animOpacity *= ovOutP; }
+    else if (ovAnimOut === 'slide-down') { animTy += (1 - ovOutP) * 20; animOpacity *= ovOutP; }
+  }
+
   const isImg = isImageClip(clip);
   const bw = clip.borderWidth || 0;
   const bc = clip.borderColor || '#FFFFFF';
@@ -238,7 +269,8 @@ function OverlayVideoLayer({
         onPointerDown={(e) => onPointerDown(e, clip)}
         style={{
           zIndex,
-          transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio})`
+          opacity: animOpacity,
+          transform: `translate(${transX + animTx}%, ${transY + animTy}%) scale(${scaleRatio * animScale})`
         }}
         className={`absolute inset-0 flex items-center justify-center cursor-move select-none ${isSelected ? 'ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.35)]' : ''
           }`}
@@ -971,9 +1003,9 @@ export default function Player({
         {/* Center Viewport */}
         <div className="flex-1 w-full min-h-0 flex items-center justify-center overflow-hidden relative">
           <div
-            style={aspectStyle}
+            style={{ ...aspectStyle, width: '100%', height: '100%' }}
             ref={videoStageRef}
-            className="max-h-full max-w-full h-auto w-auto relative flex items-center justify-center rounded-xl overflow-hidden border border-slate-800 shadow-2xl bg-black"
+            className="max-h-full max-w-full relative flex items-center justify-center rounded-xl overflow-hidden border border-slate-800 shadow-2xl bg-black"
           >
             {/* Layer 1: Background Layer (Timeline Fundo clip OR legacy backgroundLayer) */}
             {(activeBgClip?.videoUrl || backgroundLayer?.url) && (

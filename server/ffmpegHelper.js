@@ -1064,6 +1064,15 @@ export function executeRender({
         if (ovBw > 0) {
           ovFilters += `,pad=iw+${ovBw * 2}:ih+${ovBw * 2}:${ovBw}:${ovBw}:${ovBorderCol}`;
         }
+        const ovAnimIn = ov.animIn || 'none';
+        const ovAnimOut = ov.animOut || 'none';
+        const ovMaxSide = (ovAnimIn !== 'none' && ovAnimOut !== 'none') ? ovDur / 2 : ovDur;
+        const ovAnimDur = Math.max(0.05, Math.min(ovMaxSide, ov.animDuration ?? 0.4));
+        if (ovAnimIn !== 'none' || ovAnimOut !== 'none') {
+          ovFilters += `,format=rgba`;
+          if (ovAnimIn !== 'none') ovFilters += `,fade=t=in:st=0:d=${ovAnimDur.toFixed(3)}:alpha=1`;
+          if (ovAnimOut !== 'none') ovFilters += `,fade=t=out:st=${Math.max(0, ovDur - ovAnimDur).toFixed(3)}:d=${ovAnimDur.toFixed(3)}:alpha=1`;
+        }
         ovFilters += `,setsar=1,setpts=PTS+${ovStart.toFixed(3)}/TB`;
 
         filterParts.push(`[${vSrc}:v]${ovFilters}[${ovLabel}]`);

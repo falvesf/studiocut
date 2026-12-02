@@ -153,6 +153,8 @@ export default function Timeline({
   const containerRef = useRef(null);
   const { showAlert, showConfirm } = useDialog();
   const trackAreaRef = useRef(null);
+  const leftHeadersRef = useRef(null);
+  const isSyncingScrollRef = useRef(false);
   const timelineContentRef = useRef(null);
   const isDraggingScrubber = useRef(false);
   const isDraggingTrim = useRef(null); // { clipId, edge: 'left' | 'right' }
@@ -1456,8 +1458,17 @@ export default function Timeline({
 
       {/* Main Multi-Track Workspace */}
       <div className="relative flex-1 flex overflow-hidden">
-        {/* Left Column: Track Headers with CapCut Icons */}
-        <div className="w-52 border-r border-slate-800/80 bg-[#0d0f18] flex flex-col shrink-0 select-none overflow-y-auto">
+        {/* Left Column: Track Headers with CapCut Icons (Scroll synced with right area) */}
+        <div
+          ref={leftHeadersRef}
+          onScroll={(e) => {
+            if (isSyncingScrollRef.current || !trackAreaRef.current) return;
+            isSyncingScrollRef.current = true;
+            trackAreaRef.current.scrollTop = e.currentTarget.scrollTop;
+            requestAnimationFrame(() => { isSyncingScrollRef.current = false; });
+          }}
+          className="w-52 border-r border-slate-800/80 bg-[#0d0f18] flex flex-col shrink-0 select-none overflow-y-auto no-scrollbar"
+        >
           <div className="sticky top-0 z-20 h-6 border-b border-slate-800/80 px-2 flex items-center justify-between text-[10px] text-slate-500 font-mono font-bold shrink-0 bg-[#0d0f18]">
             <span>FAIXAS & CAMADAS</span>
             <span>CONTROLE</span>
@@ -1652,6 +1663,12 @@ export default function Timeline({
           ref={trackAreaRef}
           onPointerDown={handlePointerDown}
           onWheel={handleTimelineWheel}
+          onScroll={(e) => {
+            if (isSyncingScrollRef.current || !leftHeadersRef.current) return;
+            isSyncingScrollRef.current = true;
+            leftHeadersRef.current.scrollTop = e.currentTarget.scrollTop;
+            requestAnimationFrame(() => { isSyncingScrollRef.current = false; });
+          }}
           className="relative flex-1 flex flex-col bg-[#07090f] overflow-x-auto cursor-ew-resize select-none overflow-y-auto"
         >
           {/* Zoomable Content Canvas */}
