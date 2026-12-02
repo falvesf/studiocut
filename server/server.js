@@ -986,6 +986,32 @@ app.delete('/api/projects/:id', (req, res) => {
   }
 });
 
+// Save generated vector shape / emoji / wallpaper PNG to UPLOADS_DIR
+app.post('/api/elements/save', (req, res) => {
+  try {
+    const { dataUrl, name = 'objeto' } = req.body || {};
+    if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) {
+      return res.status(400).json({ error: 'Imagem PNG inválida.' });
+    }
+    const base64Data = dataUrl.replace(/^data:image\/png;base64,/, '');
+    const safeName = String(name)
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 32) || 'objeto';
+    const filename = `${safeName}_${Date.now()}.png`;
+    const filePath = path.join(UPLOADS_DIR, filename);
+    fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
+    res.json({
+      success: true,
+      filename,
+      path: filePath,
+      url: `/media/${encodeURIComponent(filename)}`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // SPA fallback for frontend routes
 app.use((req, res, next) => {
   if (req.method !== 'GET') return next();

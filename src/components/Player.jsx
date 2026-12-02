@@ -262,11 +262,13 @@ function OverlayVideoLayer({
         )}
         {isSelected && (
           <>
-            {['nw', 'ne', 'sw', 'se'].map(corner => {
+            {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
               const posCls =
                 corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
+                corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
                 corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
                 corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
                 '-bottom-1.5 -right-1.5 cursor-nwse-resize';
               return (
                 <div
@@ -290,7 +292,11 @@ export default function Player({
   setCurrentTime,
   duration,
   subtitles = [],
+  setSubtitles = () => {},
+  selectedSubtitleId = null,
+  setSelectedSubtitleId = () => {},
   subtitleStyle = {},
+  setSubtitleStyle = () => {},
   muteOriginal = false,
   enhancement = 'none',
   targetAspect = 'auto',
@@ -606,16 +612,83 @@ export default function Player({
     const startX = e.clientX;
     const startY = e.clientY;
     const origScale = targetClip.scale || 100;
-    const dirX = corner.includes('e') ? 1 : -1;
-    const dirY = corner.includes('s') ? 1 : -1;
+    const dirX = corner.includes('e') ? 1 : corner.includes('w') ? -1 : 0;
+    const dirY = corner.includes('s') ? 1 : corner.includes('n') ? -1 : 0;
 
     const onMove = (ev) => {
       const dx = (ev.clientX - startX) * dirX;
       const dy = (ev.clientY - startY) * dirY;
-      const deltaPct = ((dx / rect.width) + (dy / rect.height)) * 100;
+      const factor = (dirX !== 0 && dirY !== 0) ? 100 : 140;
+      const deltaPct = ((dx / rect.width) + (dy / rect.height)) * factor;
       const newScale = Math.max(15, Math.min(800, Math.round(origScale + deltaPct)));
       setClips(prev => prev.map(c => c.id === targetClip.id ? { ...c, scale: newScale } : c));
       setTransformHud(`Escala: ${newScale}%`);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setTransformHud(null);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  // Interactive drag & 6-point resize handlers for Subtitle/Text directly in Player
+  const handleSubtitlePointerDown = (e, targetSub) => {
+    if (e.button !== 0 || !targetSub) return;
+    e.stopPropagation();
+    setSelectedSubtitleId(targetSub.id);
+    setSelectedClipId(null);
+
+    const stageEl = videoStageRef.current;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = targetSub.posX ?? subtitleStyle.posX ?? 0;
+    const origY = targetSub.posY ?? subtitleStyle.posY ?? 82;
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      const newX = Math.max(-45, Math.min(45, Math.round(origX + (dx / rect.width) * 100)));
+      const newY = Math.max(5, Math.min(95, Math.round(origY + (dy / rect.height) * 100)));
+      setSubtitleStyle(prev => ({ ...prev, posX: newX, posY: newY }));
+      setSubtitles(prev => prev.map(s => s.id === targetSub.id ? { ...s, posX: newX, posY: newY } : s));
+      setTransformHud(`Texto X: ${newX}% | Y: ${newY}%`);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setTransformHud(null);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const handleSubtitleResizeStart = (e, targetSub, corner) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (!targetSub) return;
+    setSelectedSubtitleId(targetSub.id);
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origFontSize = subtitleStyle.fontSize || 24;
+    const dirX = corner.includes('e') ? 1 : corner.includes('w') ? -1 : 0;
+    const dirY = corner.includes('s') ? 1 : corner.includes('n') ? -1 : 0;
+
+    const onMove = (ev) => {
+      const dx = (ev.clientX - startX) * dirX;
+      const dy = (ev.clientY - startY) * dirY;
+      const delta = (dx + dy) * 0.25;
+      const newSize = Math.max(12, Math.min(96, Math.round(origFontSize + delta)));
+      setSubtitleStyle(prev => ({ ...prev, fontSize: newSize }));
+      setTransformHud(`Fonte: ${newSize}px`);
     };
 
     const onUp = () => {
@@ -1031,11 +1104,13 @@ export default function Player({
                   }}
                   className="absolute inset-0 pointer-events-none ring-2 ring-cyan-400/90 shadow-[0_0_20px_rgba(34,211,238,0.25)]"
                 >
-                  {['nw', 'ne', 'sw', 'se'].map(corner => {
+                  {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
                     const posCls =
                       corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
+                      corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
                       corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
                       corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                      corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
                       '-bottom-1.5 -right-1.5 cursor-nwse-resize';
                     return (
                       <div
@@ -1243,10 +1318,14 @@ export default function Player({
 
                 const subPosX = evaluateKeyframes(activeSub.keyframes?.posX, elapsed, activeSub.posX ?? subtitleStyle.posX ?? 0);
                 const subPosY = evaluateKeyframes(activeSub.keyframes?.posY, elapsed, activeSub.posY ?? subtitleStyle.posY ?? 82);
+                const isSubSelected = selectedSubtitleId === activeSub.id;
 
                 return (
                   <div
-                    className="absolute pointer-events-none z-30 max-w-[90%]"
+                    onPointerDown={(e) => handleSubtitlePointerDown(e, activeSub)}
+                    className={`absolute z-30 max-w-[90%] cursor-move select-none ${
+                      isSubSelected ? 'ring-2 ring-purple-400 rounded-lg shadow-[0_0_16px_rgba(192,132,252,0.4)]' : ''
+                    }`}
                     style={{
                       left: `${50 + subPosX}%`,
                       top: `${subPosY}%`,
@@ -1280,6 +1359,24 @@ export default function Player({
                     >
                       {isSegmented ? renderSegmentedText() : activeSub.text}
                     </div>
+                    {/* 6-point resize handles (4 corners + top-middle + bottom-middle) */}
+                    {isSubSelected && ['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
+                      const posCls =
+                        corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
+                        corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                        corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
+                        corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                        corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                        '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                      return (
+                        <div
+                          key={corner}
+                          onPointerDown={(e) => handleSubtitleResizeStart(e, activeSub, corner)}
+                          className={`absolute ${posCls} w-3 h-3 rounded-sm bg-purple-400 border-2 border-slate-950 shadow-md z-40`}
+                          title="Arraste para redimensionar o texto"
+                        />
+                      );
+                    })}
                   </div>
                 );
               })()}

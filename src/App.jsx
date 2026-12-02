@@ -12,7 +12,8 @@ import {
   FolderPlus,
   Image as ImageIcon,
   Cpu,
-  Loader2
+  Loader2,
+  Shapes
 } from 'lucide-react';
 import { uploadMediaWithProgress } from './utils/uploadHelper.js';
 
@@ -27,6 +28,7 @@ import EnhancePanel from './components/EnhancePanel.jsx';
 import SubtitlesPanel from './components/SubtitlesPanel.jsx';
 import TransitionsPanel from './components/TransitionsPanel.jsx';
 import MediaPanel from './components/MediaPanel.jsx';
+import ElementsPanel from './components/ElementsPanel.jsx';
 import OverlayPanel from './components/OverlayPanel.jsx';
 import ExportModal from './components/ExportModal.jsx';
 import ProjectModal from './components/ProjectModal.jsx';
@@ -1208,8 +1210,45 @@ export default function App() {
     }
   };
 
+  const handleInsertElement = ({ url, path, name, scale = 35 }) => {
+    let targetTrackId = tracks[tracks.length - 1]?.id || 'track_1';
+    if (tracks.length === 1 && clips.length > 0) {
+      const newTrackId = `track_${Date.now()}`;
+      setTracks(prev => [...prev, { id: newTrackId, name: `Faixa ${prev.length + 1}`, visible: true, muted: false, locked: false }]);
+      targetTrackId = newTrackId;
+    }
+    const newClipId = `elem_${Date.now()}`;
+    const newClip = {
+      id: newClipId,
+      trackId: targetTrackId,
+      clipType: 'image',
+      start: 0,
+      end: 5,
+      timelineStart: Math.max(0, Number(currentTime) || 0),
+      videoUrl: url,
+      videoPath: path,
+      videoName: name,
+      transitionToNext: 'none',
+      speed: 1.0,
+      scale,
+      posX: 0,
+      posY: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      volume: 1.0,
+      muted: true
+    };
+    setClips(prev => [...prev, newClip]);
+    setSelectedClipId(newClipId);
+    if (!videoUrl) {
+      setVideoUrl(url);
+      setVideoPath(path);
+    }
+  };
+
   const tabs = [
     { id: 'media', label: 'Mídias', icon: FolderPlus, highlight: true },
+    { id: 'elements', label: 'Objetos', icon: Shapes },
     { id: 'trim', label: 'Corte', icon: Scissors },
     { id: 'transform', label: 'Escala/Zoom', icon: ZoomIn },
     { id: 'overlay', label: 'Logo/Selo', icon: ImageIcon },
@@ -1270,7 +1309,11 @@ export default function App() {
           setCurrentTime={setCurrentTime}
           duration={duration}
           subtitles={subtitles}
+          setSubtitles={setSubtitles}
+          selectedSubtitleId={selectedSubtitleId}
+          setSelectedSubtitleId={setSelectedSubtitleId}
           subtitleStyle={subtitleStyle}
+          setSubtitleStyle={setSubtitleStyle}
           muteOriginal={muteOriginal}
           enhancement={enhancement}
           targetAspect={targetAspect}
@@ -1329,6 +1372,13 @@ export default function App() {
                 logoOverlay={logoOverlay}
                 audioTrack={audioTrack}
                 clips={clips}
+              />
+            )}
+
+            {activeTab === 'elements' && (
+              <ElementsPanel
+                onInsertElement={handleInsertElement}
+                onInsertWallpaper={handleSetBackgroundLayer}
               />
             )}
 
