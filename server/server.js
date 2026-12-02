@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import crypto from 'crypto';
+import { exec } from 'child_process';
 import { fileURLToPath } from 'url';
 import {
   probeMedia,
@@ -121,6 +122,44 @@ app.get('/api/status', async (req, res) => {
 app.get('/api/system-info', async (req, res) => {
   const hw = await detectHardwareCapabilities();
   res.json({ success: true, ...hw });
+});
+
+let cachedSystemFonts = null;
+
+// List installed OS fonts (Windows Fonts + User Fonts)
+app.get('/api/fonts', async (req, res) => {
+  const fallbackFonts = ['Montserrat', 'Arial', 'Impact', 'Georgia', 'Courier New'];
+  if (cachedSystemFonts) {
+    return res.json({ success: true, fonts: cachedSystemFonts });
+  }
+  if (process.platform !== 'win32') {
+    cachedSystemFonts = fallbackFonts;
+    return res.json({ success: true, fonts: cachedSystemFonts });
+  }
+
+  try {
+    const fonts = await new Promise((resolve) => {
+      exec(
+        'powershell.exe -NoProfile -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | Select-Object -ExpandProperty Name"',
+        { timeout: 6000, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          if (err || !stdout) return resolve([]);
+          const list = stdout
+            .split(/\r?\n/)
+            .map(s => s.trim())
+            .filter(Boolean);
+          resolve(list);
+        }
+      );
+    });
+    const merged = Array.from(new Set([...(fonts.length > 0 ? fonts : fallbackFonts)])).sort((a, b) =>
+      a.localeCompare(b, 'pt-BR', { sensitivity: 'base' })
+    );
+    cachedSystemFonts = merged;
+    res.json({ success: true, fonts: merged });
+  } catch (err) {
+    res.json({ success: true, fonts: fallbackFonts });
+  }
 });
 
 // List all files in uploads directory (Media Pool)
@@ -960,6 +999,18 @@ app.use((req, res, next) => {
   next();
 });
 
-app.listen(PORT, () => {
-  console.log(`Servidor StudioCut rodando em http://localhost:${PORT}`);
-});
+export function startServer(listenPort = process.env.PORT ? Number(process.env.PORT) : PORT) {
+  return new Promise((resolve, reject) => {
+    const srv = app.listen(listenPort, () => {
+      const addr = srv.address();
+      const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort;
+      console.log(`Servidor StudioCut rodando em http://localhost:${actualPort}`);
+      resolve({ server: srv, port: actualPort });
+    });
+    srv.on('error', reject);
+  });
+}
+
+if (!process.env.STUDIOCUT_EMBEDDED) {
+  startServer();
+}

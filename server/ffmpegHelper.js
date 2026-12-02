@@ -471,6 +471,7 @@ export function generateAssContent(subtitles, style = {}) {
   const posY = Math.round(((style.posY ?? 82) / 100) * 1080);
   const animIn = style.animIn || 'pop';
   const animOut = style.animOut || 'fade';
+  const granularity = style.animGranularity || 'phrase';
   const animSec = Number(style.animDuration ?? 0.25);
 
   const formatAssTime = (sec) => {
@@ -500,9 +501,66 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     const rawText = (style.uppercase ?? true) ? (sub.text || '').toUpperCase() : (sub.text || '');
     const cleanText = rawText.replace(/\r?\n/g, '\\N');
     const durMs = Math.max(100, Math.round(((sub.end || 0) - (sub.start || 0)) * 1000));
-    const halfMs = Math.floor(durMs / 2);
-    const inMs = animIn === 'none' ? 0 : Math.min(halfMs, Math.round(animSec * 1000));
-    const outMs = animOut === 'none' ? 0 : Math.min(halfMs, Math.round(animSec * 1000));
+    const maxSideMs = (animIn !== 'none' && animOut !== 'none') ? Math.floor(durMs / 2) : durMs;
+    const inMs = animIn === 'none' ? 0 : Math.min(maxSideMs, Math.round(animSec * 1000));
+    const outMs = animOut === 'none' ? 0 : Math.min(maxSideMs, Math.round(animSec * 1000));
+
+    const effectiveGranularity = (granularity === 'phrase' && animIn === 'typewriter') ? 'char' : granularity;
+
+    if (effectiveGranularity === 'word' || effectiveGranularity === 'char') {
+      const parts = cleanText.split(/(\\N)/g);
+      const tokens = [];
+      for (const part of parts) {
+        if (part === '\\N') {
+          tokens.push('\\N');
+        } else if (effectiveGranularity === 'word') {
+          tokens.push(...part.split(/(\s+)/));
+        } else {
+          tokens.push(...Array.from(part));
+        }
+      }
+
+      const activeIndices = [];
+      tokens.forEach((tok, idx) => {
+        if (tok && tok !== '\\N' && !/^\s+$/.test(tok)) activeIndices.push(idx);
+      });
+      const total = Math.max(1, activeIndices.length);
+      const indexMap = new Map(activeIndices.map((tokIdx, order) => [tokIdx, order]));
+
+      const animatedBody = tokens.map((tok, idx) => {
+        if (!tok) return '';
+        if (tok === '\\N' || /^\s+$/.test(tok)) return tok;
+
+        const order = indexMap.get(idx) ?? 0;
+        let tokTags = '';
+
+        if (animIn !== 'none' && inMs > 0) {
+          const t1 = Math.round((order / total) * 0.7 * inMs);
+          const t2 = Math.min(inMs, t1 + Math.max(20, Math.round(0.3 * inMs)));
+          if (animIn === 'typewriter') {
+            tokTags += `\\alpha&HFF&\\t(${t1},${t1 + 1},\\alpha&H00&)`;
+          } else if (animIn === 'pop') {
+            tokTags += `\\alpha&HFF&\\fscx45\\fscy45\\t(${t1},${t2},\\alpha&H00&\\fscx100\\fscy100)`;
+          } else {
+            tokTags += `\\alpha&HFF&\\t(${t1},${t2},\\alpha&H00&)`;
+          }
+        }
+
+        if (animOut !== 'none' && outMs > 0) {
+          const outStart = durMs - outMs + Math.round((order / total) * 0.7 * outMs);
+          const outEnd = Math.min(durMs, outStart + Math.max(20, Math.round(0.3 * outMs)));
+          if (animOut === 'pop') {
+            tokTags += `\\t(${outStart},${outEnd},\\alpha&HFF&\\fscx50\\fscy50)`;
+          } else {
+            tokTags += `\\t(${outStart},${outEnd},\\alpha&HFF&)`;
+          }
+        }
+
+        return tokTags ? `{${tokTags}}${tok}` : tok;
+      }).join('');
+
+      return `Dialogue: 0,${formatAssTime(sub.start)},${formatAssTime(sub.end)},CapCutStyle,,0,0,0,,{\\pos(${posX},${posY})}${animatedBody}`;
+    }
 
     let tags = '';
     if (animIn.startsWith('slide-') && inMs > 0) {
@@ -600,11 +658,17 @@ export function executeRender({
 
     const bgTimelineClips = allTimelineClips.filter(c => c.layerRole === 'background' && c.videoPath && fs.existsSync(c.videoPath));
     const logoTimelineClips = allTimelineClips.filter(c => c.layerRole === 'logo' && c.videoPath && fs.existsSync(c.videoPath));
-    const activeClips = allTimelineClips.filter(c => c.layerRole !== 'background' && c.layerRole !== 'logo');
+    const allVideoClips = allTimelineClips.filter(c => c.layerRole !== 'background' && c.layerRole !== 'logo');
+    const baseTrackId = (tracks && tracks.length > 0 ? tracks[0].id : null) || 'track_1';
+    const baseTrackClips = allVideoClips.filter(c => (c.trackId || baseTrackId) === baseTrackId);
+    const activeClips = baseTrackClips.length > 0 ? baseTrackClips : allVideoClips;
+    const overlayVideoClips = baseTrackClips.length > 0
+      ? allVideoClips.filter(c => (c.trackId || baseTrackId) !== baseTrackId)
+      : [];
 
     // Collect all unique video inputs
     const uniqueVideos = [];
-    activeClips.forEach(c => {
+    allVideoClips.forEach(c => {
       const v = c.videoPath || inputVideo;
       if (!uniqueVideos.includes(v)) uniqueVideos.push(v);
     });
@@ -852,6 +916,38 @@ export function executeRender({
       filterParts.push(`${concatInputs}concat=n=${activeClips.length}:v=1:a=1[basev][basea]`);
     }
 
+    // Composite upper-track simultaneous video layers (PiP / Side-by-Side) onto basev
+    let baseVideoTarget = 'basev';
+    if (overlayVideoClips.length > 0) {
+      overlayVideoClips.forEach((ov, oIdx) => {
+        const vSrc = videoInputMap[ov.videoPath || inputVideo] || 0;
+        const speed = ov.speed || 1.0;
+        const ovDur = Math.max(0.1, (ov.end - ov.start) / speed);
+        const ovStart = Math.max(0, Number(ov.timelineStart) || 0);
+        const ovEnd = ovStart + ovDur;
+        const ovScale = (ov.scale || 100) / 100;
+        const ovPosX = (ov.posX || 0) / 100;
+        const ovPosY = (ov.posY || 0) / 100;
+        const ovLabel = `ov_v${oIdx}`;
+        const outLabel = `ov_comp${oIdx}`;
+
+        let ovFilters = `trim=start=${ov.start}:end=${ov.end},setpts=PTS-STARTPTS`;
+        if (speed !== 1.0) ovFilters += `,setpts=(1/${speed})*PTS`;
+        if (canvasW > 0 && canvasH > 0) {
+          ovFilters += `,scale=w='if(gt(a,${canvasW}/${canvasH}),max(16,round(${canvasW}*${ovScale}/2)*2),-2)':h='if(gt(a,${canvasW}/${canvasH}),-2,max(16,round(${canvasH}*${ovScale}/2)*2))':flags=lanczos`;
+        } else {
+          ovFilters += `,scale=max(16\\,round(iw*${ovScale}/2)*2):max(16\\,round(ih*${ovScale}/2)*2):flags=lanczos`;
+        }
+        ovFilters += `,setsar=1,setpts=PTS+${ovStart.toFixed(3)}/TB`;
+
+        filterParts.push(`[${vSrc}:v]${ovFilters}[${ovLabel}]`);
+        filterParts.push(
+          `[${baseVideoTarget}][${ovLabel}]overlay=x='(W-w)/2+(${ovPosX}*W)':y='(H-h)/2+(${ovPosY}*H)':enable='between(t,${ovStart.toFixed(3)},${ovEnd.toFixed(3)})':eof_action=pass[${outLabel}]`
+        );
+        baseVideoTarget = outLabel;
+      });
+    }
+
     // Global video filters
     const postVFilters = [];
     const hasPerClipEnhance = activeClips.some(c => c.enhancement && c.enhancement !== 'none');
@@ -893,7 +989,7 @@ export function executeRender({
       postVFilters.push(`ass='${escapedPath}'`);
     }
 
-    let currentVTarget = 'basev';
+    let currentVTarget = baseVideoTarget;
     if (postVFilters.length > 0) {
       filterParts.push(`[${currentVTarget}]${postVFilters.join(',')}[vfilt]`);
       currentVTarget = 'vfilt';

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Subtitles,
   Sparkles,
@@ -38,12 +38,32 @@ export default function SubtitlesPanel({
     { name: 'Ciano Vibrante', color: '#38BDF8', assColor: '&H00F8BD38', bgColor: 'none', outline: '#000000' }
   ];
 
-  const fontFamilies = ['Montserrat', 'Arial', 'Impact', 'Georgia', 'Courier New'];
+  const [fontFamilies, setFontFamilies] = useState([
+    'Montserrat',
+    'Arial',
+    'Impact',
+    'Georgia',
+    'Courier New'
+  ]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/fonts')
+      .then(res => res.json())
+      .then(data => {
+        if (!cancelled && data.success && Array.isArray(data.fonts) && data.fonts.length > 0) {
+          setFontFamilies(data.fonts);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const animInOptions = [
     { id: 'none', label: 'Nenhuma' },
     { id: 'fade', label: 'Fade In' },
     { id: 'pop', label: 'Pop / Zoom' },
+    { id: 'typewriter', label: 'Máquina de Escrever' },
     { id: 'slide-up', label: 'Slide Cima' },
     { id: 'slide-down', label: 'Slide Baixo' },
     { id: 'slide-left', label: 'Slide Esq.' },
@@ -151,7 +171,7 @@ export default function SubtitlesPanel({
             <span>Auto-Legendas (Whisper Local)</span>
           </div>
           <span className="text-[10px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 rounded font-bold uppercase">
-            Sem Custos / RTX 4070
+            Whisper Local / Sem Custos
           </span>
         </div>
 
@@ -222,15 +242,20 @@ export default function SubtitlesPanel({
         <div className="grid grid-cols-2 gap-2 pt-1">
           <div>
             <label className="text-[10px] text-slate-400 block mb-1 flex items-center gap-1">
-              <Type className="w-3 h-3 text-purple-400" /> Fonte
+              <Type className="w-3 h-3 text-purple-400" /> Fonte ({fontFamilies.length})
             </label>
             <select
               value={subtitleStyle.fontFamily || 'Montserrat'}
               onChange={(e) => setSubtitleStyle(prev => ({ ...prev, fontFamily: e.target.value }))}
               className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
             >
+              {!fontFamilies.includes(subtitleStyle.fontFamily || 'Montserrat') && (
+                <option value={subtitleStyle.fontFamily || 'Montserrat'}>
+                  {subtitleStyle.fontFamily || 'Montserrat'}
+                </option>
+              )}
               {fontFamilies.map(f => (
-                <option key={f} value={f}>{f}</option>
+                <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>
               ))}
             </select>
           </div>
@@ -385,10 +410,32 @@ export default function SubtitlesPanel({
 
         {/* Entry / Exit Animations */}
         <div className="pt-2 border-t border-slate-800/80 space-y-2">
-          <span className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
-            <Wand2 className="w-3.5 h-3.5 text-purple-400" />
-            Animações de Entrada e Saída
-          </span>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
+              <Wand2 className="w-3.5 h-3.5 text-purple-400" />
+              Animações
+            </span>
+            <div className="flex items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-800">
+              {[
+                { id: 'phrase', label: 'Frase' },
+                { id: 'word', label: 'Palavra' },
+                { id: 'char', label: 'Caractere' }
+              ].map(g => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setSubtitleStyle(prev => ({ ...prev, animGranularity: g.id }))}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
+                    (subtitleStyle.animGranularity || 'phrase') === g.id
+                      ? 'bg-purple-600 text-white shadow'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="text-[10px] text-slate-400 block mb-1">Entrada</label>
@@ -416,19 +463,32 @@ export default function SubtitlesPanel({
             </div>
           </div>
           <div className="space-y-1">
-            <div className="flex justify-between text-slate-400 text-[10px]">
-              <span>Duração da Animação</span>
-              <span className="font-mono text-purple-300 font-bold">{(subtitleStyle.animDuration ?? 0.25).toFixed(2)}s</span>
-            </div>
-            <input
-              type="range"
-              min="0.1"
-              max="1.0"
-              step="0.05"
-              value={subtitleStyle.animDuration ?? 0.25}
-              onChange={(e) => setSubtitleStyle(prev => ({ ...prev, animDuration: parseFloat(e.target.value) }))}
-              className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
-            />
+            {(() => {
+              const targetSub = subtitles.find(s => s.id === selectedSubtitleId) || subtitles[0] || null;
+              const subDur = targetSub ? Math.max(0.5, (targetSub.end || 0) - (targetSub.start || 0)) : 10;
+              const bothActive = (subtitleStyle.animIn || 'pop') !== 'none' && (subtitleStyle.animOut || 'fade') !== 'none';
+              const maxAnim = Number(Math.max(1.0, bothActive ? subDur / 2 : subDur).toFixed(2));
+              const currentAnim = Math.min(maxAnim, subtitleStyle.animDuration ?? 0.25);
+              return (
+                <>
+                  <div className="flex justify-between text-slate-400 text-[10px]">
+                    <span>Duração da Animação</span>
+                    <span className="font-mono text-purple-300 font-bold">
+                      {currentAnim.toFixed(2)}s <span className="text-slate-500 font-normal">/ {maxAnim.toFixed(1)}s</span>
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max={maxAnim}
+                    step="0.05"
+                    value={currentAnim}
+                    onChange={(e) => setSubtitleStyle(prev => ({ ...prev, animDuration: parseFloat(e.target.value) }))}
+                    className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+                  />
+                </>
+              );
+            })()}
           </div>
         </div>
       </div>

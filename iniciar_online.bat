@@ -3,7 +3,7 @@ title StudioCut - Online (Cloudflare Tunnel)
 cd /d "%~dp0"
 echo ========================================================
 echo    StudioCut - Editor de Video Inteligente (Online)
-echo    Cloudflare Tunnel + RTX 4070 NVENC
+echo    Cloudflare Tunnel + Aceleracao por Hardware
 echo ========================================================
 echo.
 

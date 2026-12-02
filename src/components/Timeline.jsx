@@ -1376,6 +1376,25 @@ export default function Timeline({
             <span>CONTROLE</span>
           </div>
 
+          {/* Text / Subtitles Track Header (Top layer - overlays everything below) */}
+          <div className="h-12 px-2 flex items-center justify-between border-b border-slate-800/80 bg-purple-950/20 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Type className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+              <span className="text-[10px] font-bold text-purple-200 truncate">Texto</span>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleAddTextAtCursor();
+              }}
+              className="p-1 rounded text-purple-300 hover:bg-purple-900/40 transition cursor-pointer"
+              title="Adicionar texto no cursor"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
+
           {/* Track Header Drop Zone / New Track Button */}
           <div
             onClick={() => handleAddTrackAbove()}
@@ -1473,25 +1492,6 @@ export default function Timeline({
               </div>
             );
           })}
-
-          {/* Text / Subtitles Track Header */}
-          <div className="h-12 px-2 flex items-center justify-between border-t border-slate-800/80 bg-purple-950/20 shrink-0">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Type className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-              <span className="text-[10px] font-bold text-purple-200 truncate">Texto</span>
-            </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleAddTextAtCursor();
-              }}
-              className="p-1 rounded text-purple-300 hover:bg-purple-900/40 transition cursor-pointer"
-              title="Adicionar texto no cursor"
-            >
-              <Plus className="w-3 h-3" />
-            </button>
-          </div>
 
           {/* Audio Track Headers (Multi-track CapCut style) */}
           {(audioTracks.length > 0 ? audioTracks : [{ id: 'atrack_1', name: 'Áudio 1', muted: false }]).map((aTrack, aIdx) => {
@@ -1596,6 +1596,69 @@ export default function Timeline({
                 </div>
               );
             })}
+          </div>
+
+          {/* Text / Subtitles Track Lane (Top layer - overlays everything below) */}
+          <div className="h-12 relative px-1 py-1 flex items-center bg-purple-950/10 border-b border-slate-800/80 shrink-0">
+            {subtitles.length === 0 ? (
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleAddTextAtCursor();
+                }}
+                className="w-full h-full rounded border border-dashed border-purple-800/50 flex items-center justify-center text-[10px] text-purple-300/60 hover:text-purple-200 hover:border-purple-500/60 cursor-pointer transition"
+              >
+                + Texto / Legenda — Clique para adicionar no cursor
+              </div>
+            ) : (
+              subtitles.map((sub) => {
+                const sStart = Math.max(0, sub.start || 0);
+                const sDur = Math.max(0.2, (sub.end || sStart + 2) - sStart);
+                const leftPct = Math.max(0, Math.min(100, (sStart / timelineViewDuration) * 100));
+                const widthPct = Math.max(1.5, Math.min(100 - leftPct, (sDur / timelineViewDuration) * 100));
+                const isSelected = sub.id === selectedSubtitleId;
+
+                return (
+                  <div
+                    key={sub.id}
+                    onPointerDown={(e) => handleSubtitleDragStart(e, sub)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedClipId(null);
+                      setSelectedAudioClipId(null);
+                      setSelectedSubtitleId(sub.id);
+                      setActiveTab('subtitles');
+                    }}
+                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                    className={`absolute top-1 bottom-1 rounded-md overflow-hidden select-none cursor-grab active:cursor-grabbing group transition-shadow flex items-center ${
+                      isSelected
+                        ? 'bg-purple-900/90 border-2 border-purple-400 shadow-[0_0_12px_rgba(192,132,252,0.45)] z-10'
+                        : 'bg-gradient-to-r from-purple-900/75 to-indigo-900/75 border border-purple-500/50 hover:border-purple-400'
+                    }`}
+                    title={`${sub.text} (${sStart.toFixed(1)}s - ${(sStart + sDur).toFixed(1)}s)`}
+                  >
+                    {/* Left trim handle */}
+                    <div
+                      onPointerDown={(e) => handleSubtitleTrimStart(e, sub, 'left')}
+                      className="w-1.5 h-full bg-purple-300/30 hover:bg-purple-300 cursor-ew-resize shrink-0"
+                    />
+                    <div className="flex-1 px-1.5 flex items-center justify-between gap-1 min-w-0">
+                      <span className="text-[10px] font-bold text-purple-100 truncate">
+                        {sub.text || 'Texto'}
+                      </span>
+                      <span className="text-[9px] font-mono text-purple-200/80 shrink-0 hidden sm:inline">
+                        {sDur.toFixed(1)}s
+                      </span>
+                    </div>
+                    {/* Right trim handle */}
+                    <div
+                      onPointerDown={(e) => handleSubtitleTrimStart(e, sub, 'right')}
+                      className="w-1.5 h-full bg-purple-300/30 hover:bg-purple-300 cursor-ew-resize shrink-0"
+                    />
+                  </div>
+                );
+              })
+            )}
           </div>
 
           {/* Drop Zone: Soltar aqui para criar nova camada acima */}
@@ -1812,69 +1875,6 @@ export default function Timeline({
               </div>
             );
           })}
-
-          {/* Text / Subtitles Track Lane */}
-          <div className="h-12 relative px-1 py-1 flex items-center bg-purple-950/10 border-t border-slate-800/80 shrink-0">
-            {subtitles.length === 0 ? (
-              <div
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleAddTextAtCursor();
-                }}
-                className="w-full h-full rounded border border-dashed border-purple-800/50 flex items-center justify-center text-[10px] text-purple-300/60 hover:text-purple-200 hover:border-purple-500/60 cursor-pointer transition"
-              >
-                + Texto / Legenda — Clique para adicionar no cursor
-              </div>
-            ) : (
-              subtitles.map((sub) => {
-                const sStart = Math.max(0, sub.start || 0);
-                const sDur = Math.max(0.2, (sub.end || sStart + 2) - sStart);
-                const leftPct = Math.max(0, Math.min(100, (sStart / timelineViewDuration) * 100));
-                const widthPct = Math.max(1.5, Math.min(100 - leftPct, (sDur / timelineViewDuration) * 100));
-                const isSelected = sub.id === selectedSubtitleId;
-
-                return (
-                  <div
-                    key={sub.id}
-                    onPointerDown={(e) => handleSubtitleDragStart(e, sub)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedClipId(null);
-                      setSelectedAudioClipId(null);
-                      setSelectedSubtitleId(sub.id);
-                      setActiveTab('subtitles');
-                    }}
-                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                    className={`absolute top-1 bottom-1 rounded-md overflow-hidden select-none cursor-grab active:cursor-grabbing group transition-shadow flex items-center ${
-                      isSelected
-                        ? 'bg-purple-900/90 border-2 border-purple-400 shadow-[0_0_12px_rgba(192,132,252,0.45)] z-10'
-                        : 'bg-gradient-to-r from-purple-900/75 to-indigo-900/75 border border-purple-500/50 hover:border-purple-400'
-                    }`}
-                    title={`${sub.text} (${sStart.toFixed(1)}s - ${(sStart + sDur).toFixed(1)}s)`}
-                  >
-                    {/* Left trim handle */}
-                    <div
-                      onPointerDown={(e) => handleSubtitleTrimStart(e, sub, 'left')}
-                      className="w-1.5 h-full bg-purple-300/30 hover:bg-purple-300 cursor-ew-resize shrink-0"
-                    />
-                    <div className="flex-1 px-1.5 flex items-center justify-between gap-1 min-w-0">
-                      <span className="text-[10px] font-bold text-purple-100 truncate">
-                        {sub.text || 'Texto'}
-                      </span>
-                      <span className="text-[9px] font-mono text-purple-200/80 shrink-0 hidden sm:inline">
-                        {sDur.toFixed(1)}s
-                      </span>
-                    </div>
-                    {/* Right trim handle */}
-                    <div
-                      onPointerDown={(e) => handleSubtitleTrimStart(e, sub, 'right')}
-                      className="w-1.5 h-full bg-purple-300/30 hover:bg-purple-300 cursor-ew-resize shrink-0"
-                    />
-                  </div>
-                );
-              })
-            )}
-          </div>
 
           {/* Audio Track Lanes (Multi-track CapCut style) */}
           {(audioTracks.length > 0 ? audioTracks : [{ id: 'atrack_1', name: 'Áudio 1', muted: false }]).map((aTrack, aIdx) => {

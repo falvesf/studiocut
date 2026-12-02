@@ -253,7 +253,7 @@ export default function TransformPanel({
             </span>
           </div>
           <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold">
-            RTX 4070 NVENC
+            Aceleração por Hardware
           </span>
         </div>
 

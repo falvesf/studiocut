@@ -232,7 +232,7 @@ export default function EnhancePanel({
             {isPreviewLoading ? (
               <>
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>Processando 3s na RTX 4070...</span>
+                <span>Processando prévia de 3s...</span>
               </>
             ) : (
               <>

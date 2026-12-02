@@ -106,6 +106,7 @@ export default function App() {
     posY: 82,
     animIn: 'pop',
     animOut: 'fade',
+    animGranularity: 'phrase',
     animDuration: 0.25
   });
   const [silences, setSilences] = useState([]);
@@ -1169,6 +1170,9 @@ export default function App() {
           videoInfo={videoInfo}
           videoRef={videoRef}
           clips={clips}
+          setClips={setClips}
+          selectedClipId={selectedClipId}
+          setSelectedClipId={setSelectedClipId}
           tracks={tracks}
           logoOverlay={logoOverlay}
           backgroundLayer={backgroundLayer}

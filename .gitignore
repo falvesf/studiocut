@@ -5,6 +5,7 @@ node_modules/
 
 # Production build artifacts
 dist/
+release/
 
 # User uploads, projects & generated output files (preserves folder structure)
 uploads/*
