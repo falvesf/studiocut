@@ -166,6 +166,9 @@ export default function Timeline({
   const [dragClipState, setDragClipState] = useState(null); // { clipId, startX, startY, origStart, origTrackId, currentStart, currentTrackId, deltaY, clipDur }
   const [snapGuideTime, setSnapGuideTime] = useState(null);
   const [transitionMenuClipId, setTransitionMenuClipId] = useState(null);
+  const [selectedClipIds, setSelectedClipIds] = useState([]);
+  const [multiDurationInput, setMultiDurationInput] = useState('3');
+  const isResizingTransition = useRef(false);
 
   // Compute layout: ensure each clip has a valid timelineStart
   const clipsWithTimeline = clips.map((c, i) => {
@@ -460,11 +463,38 @@ export default function Timeline({
 
   // Drag and Drop Engine for moving clips in time and across tracks (with auto-create new layer on drag up)
   const handleClipDragStart = (e, clip) => {
-    if (e.button !== 0 || isDraggingTrim.current) return;
+    if (e.button !== 0 || isDraggingTrim.current || isResizingTransition.current) return;
     e.stopPropagation();
 
     setSelectedAudioClipId(null);
     setSelectedSubtitleId(null);
+
+    if (e.ctrlKey || e.metaKey) {
+      setSelectedClipIds(prev => {
+        const base = prev.length > 0 ? prev : (selectedClipId ? [selectedClipId] : []);
+        const exists = base.includes(clip.id);
+        const next = exists ? base.filter(id => id !== clip.id) : [...base, clip.id];
+        setSelectedClipId(next[next.length - 1] || null);
+        return next;
+      });
+      return;
+    }
+
+    if (e.shiftKey && selectedClipId) {
+      const sameTrack = [...(tracksClipsMap[clip.trackId || 'track_1'] || [])]
+        .sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0));
+      const idxA = sameTrack.findIndex(c => c.id === selectedClipId);
+      const idxB = sameTrack.findIndex(c => c.id === clip.id);
+      if (idxA >= 0 && idxB >= 0) {
+        const [lo, hi] = [Math.min(idxA, idxB), Math.max(idxA, idxB)];
+        const rangeIds = sameTrack.slice(lo, hi + 1).map(c => c.id);
+        setSelectedClipIds(rangeIds);
+        setSelectedClipId(clip.id);
+        return;
+      }
+    }
+
+    setSelectedClipIds([clip.id]);
     setSelectedClipId(clip.id);
 
     const startX = e.clientX;
@@ -1062,8 +1092,114 @@ export default function Timeline({
 
   // Toggle Transition for a clip
   const toggleTransition = (clipId, type) => {
-    setClips(prev => prev.map(c => c.id === clipId ? { ...c, transitionToNext: type } : c));
-    setTransitionMenuClipId(null);
+    setClips(prev => prev.map(c => c.id === clipId ? {
+      ...c,
+      transitionToNext: type,
+      transitionDuration: c.transitionDuration ?? 0.5
+    } : c));
+  };
+
+  // Select all clips in the active track
+  const handleSelectAllInTrack = (trackId) => {
+    const tClips = [...(tracksClipsMap[trackId] || [])].sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0));
+    if (tClips.length === 0) return;
+    setSelectedAudioClipId(null);
+    setSelectedSubtitleId(null);
+    setSelectedClipIds(tClips.map(c => c.id));
+    setSelectedClipId(tClips[0].id);
+  };
+
+  // Apply uniform duration (in seconds) to all selected clips and re-pack sequential clips on each track
+  const applyMultiClipDuration = (rawSec) => {
+    const targetDur = Math.max(0.2, Math.min(3600, Number(rawSec) || 3));
+    const activeIds = selectedClipIds.length > 0 ? selectedClipIds : (selectedClipId ? [selectedClipId] : []);
+    if (activeIds.length === 0) return;
+    const idSet = new Set(activeIds);
+
+    pushHistorySnapshot(clips, tracks, selectedClipId, {
+      subtitles,
+      audioClips,
+      selectedAudioClipId,
+      selectedSubtitleId
+    });
+
+    setClips(prev => {
+      // First update durations of selected clips
+      const updated = prev.map(c => {
+        if (!idSet.has(c.id)) return c;
+        const speed = c.speed || 1.0;
+        return {
+          ...c,
+          end: (c.start || 0) + targetDur * speed
+        };
+      });
+
+      // Re-pack sequential clips on tracks that contain selected clips so there are no gaps/overlaps
+      const affectedTracks = new Set(updated.filter(c => idSet.has(c.id)).map(c => c.trackId || 'track_1'));
+      const resultMap = new Map(updated.map(c => [c.id, { ...c }]));
+
+      affectedTracks.forEach(tId => {
+        const trackItems = updated
+          .filter(c => (c.trackId || 'track_1') === tId)
+          .sort((a, b) => (a.timelineStart ?? a.start ?? 0) - (b.timelineStart ?? b.start ?? 0));
+
+        let cursor = null;
+        for (let i = 0; i < trackItems.length; i++) {
+          const item = resultMap.get(trackItems[i].id);
+          const origItem = prev.find(p => p.id === item.id);
+          const dur = Math.max(0.1, (item.end - (item.start || 0)) / (item.speed || 1.0));
+          const curStart = item.timelineStart ?? 0;
+
+          if (i === 0) {
+            cursor = curStart + dur;
+          } else {
+            const prevOrig = prev.find(p => p.id === trackItems[i - 1].id);
+            const prevOrigEnd = (prevOrig?.timelineStart ?? 0) + Math.max(0.1, ((prevOrig?.end || 0) - (prevOrig?.start || 0)) / (prevOrig?.speed || 1.0));
+            const wasSequential = Math.abs((origItem?.timelineStart ?? 0) - prevOrigEnd) < 0.08;
+            if (wasSequential || idSet.has(item.id) || idSet.has(trackItems[i - 1].id)) {
+              item.timelineStart = Number(cursor.toFixed(3));
+              cursor = item.timelineStart + dur;
+            } else {
+              cursor = curStart + dur;
+            }
+          }
+        }
+      });
+
+      return updated.map(c => resultMap.get(c.id) || c);
+    });
+  };
+
+  // Drag left/right edge of a transition span directly on the timeline to resize transitionDuration
+  const handleTransitionResizeStart = (e, clip, nextClip, edge) => {
+    e.stopPropagation();
+    e.preventDefault();
+    isResizingTransition.current = true;
+
+    const contentEl = timelineContentRef.current || trackAreaRef.current;
+    const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
+    const pxPerSec = rect.width / timelineViewDuration;
+    const startX = e.clientX;
+    const origDur = Number(clip.transitionDuration) || 0.5;
+    const maxAllowed = Math.max(0.2, Math.min(clip.clipDur, nextClip ? nextClip.clipDur : clip.clipDur) * 0.85, 3.0);
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      // Dragging outward from center increases duration
+      const sign = edge === 'right' ? 1 : -1;
+      const deltaSec = (dx * sign * 2) / pxPerSec;
+      const newDur = Math.max(0.1, Math.min(maxAllowed, Number((origDur + deltaSec).toFixed(2))));
+      setClips(prev => prev.map(c => c.id === clip.id ? { ...c, transitionDuration: newDur } : c));
+    };
+
+    const onUp = () => {
+      isResizingTransition.current = false;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   // Add new track on top
@@ -1365,6 +1501,70 @@ export default function Timeline({
                 <ArrowDown className="w-3.5 h-3.5" />
                 <span>Camada Abaixo</span>
               </button>
+            </div>
+          )}
+
+          {selectedClip && (tracksClipsMap[selectedClip.trackId || 'track_1']?.length || 0) > 1 && (
+            <button
+              type="button"
+              onClick={() => handleSelectAllInTrack(selectedClip.trackId || 'track_1')}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-500/40 font-semibold transition cursor-pointer ml-1 text-[11px]"
+              title="Selecionar todas as mídias desta faixa para ajustar duração em lote (Dica: Ctrl+Clique ou Shift+Clique também seleciona)"
+            >
+              <span>Selecionar Faixa ({tracksClipsMap[selectedClip.trackId || 'track_1']?.length})</span>
+            </button>
+          )}
+
+          {selectedClipIds.length > 0 && (
+            <div className="flex items-center gap-1 bg-indigo-950/60 border border-indigo-500/40 px-2 py-1 rounded-lg ml-1">
+              <span className="text-[10px] font-bold text-cyan-300 shrink-0">
+                {selectedClipIds.length > 1 ? `${selectedClipIds.length} sel.:` : 'Tempo:'}
+              </span>
+              {[2, 3, 5].map(sec => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => {
+                    setMultiDurationInput(String(sec));
+                    applyMultiClipDuration(sec);
+                  }}
+                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-indigo-600 text-slate-200 text-[10px] font-mono font-bold cursor-pointer transition"
+                  title={`Definir ${sec}s para ${selectedClipIds.length > 1 ? 'todas as mídias selecionadas' : 'a mídia selecionada'}`}
+                >
+                  {sec}s
+                </button>
+              ))}
+              <input
+                type="number"
+                min="0.2"
+                max="600"
+                step="0.5"
+                value={multiDurationInput}
+                onChange={(e) => setMultiDurationInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') applyMultiClipDuration(multiDurationInput);
+                }}
+                className="w-11 bg-slate-900 text-cyan-300 font-mono text-[10px] px-1 py-0.5 rounded border border-slate-700 text-center focus:outline-none focus:border-cyan-400"
+                title="Duração em segundos por mídia selecionada"
+              />
+              <button
+                type="button"
+                onClick={() => applyMultiClipDuration(multiDurationInput)}
+                className="px-2 py-0.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold cursor-pointer transition"
+                title="Aplicar esta duração às mídias selecionadas"
+              >
+                Aplicar
+              </button>
+              {selectedClipIds.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedClipIds(selectedClipId ? [selectedClipId] : [])}
+                  className="px-1 text-slate-400 hover:text-white text-[10px] cursor-pointer"
+                  title="Limpar seleção múltipla"
+                >
+                  ✕
+                </button>
+              )}
             </div>
           )}
 
@@ -1852,7 +2052,8 @@ export default function Timeline({
 
                     const leftPercent = timelineViewDuration > 0 ? (effectiveStart / timelineViewDuration) * 100 : 0;
                     const widthPercent = timelineViewDuration > 0 ? (clip.clipDur / timelineViewDuration) * 100 : 100;
-                    const isSelected = clip.id === selectedClipId;
+                    const isSelected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
+                    const isMultiSelected = selectedClipIds.length > 1 && selectedClipIds.includes(clip.id);
                     const speed = clip.speed || 1.0;
                     const scale = clip.scale || 100;
 
@@ -1885,7 +2086,7 @@ export default function Timeline({
                                   ? 'bg-gradient-to-r from-amber-700 via-orange-600 to-amber-700 border-2 border-amber-300 shadow-lg shadow-amber-600/40 z-20'
                                   : 'bg-amber-950/70 hover:bg-amber-950/90 border border-amber-500/50')
                               : isSelected
-                              ? 'bg-gradient-to-r from-indigo-700 via-indigo-600 to-indigo-700 border-2 border-indigo-400 shadow-lg shadow-indigo-600/40 z-20'
+                              ? `bg-gradient-to-r from-indigo-700 via-indigo-600 to-indigo-700 border-2 ${isMultiSelected ? 'border-cyan-400 ring-1 ring-cyan-400/70' : 'border-indigo-400'} shadow-lg shadow-indigo-600/40 z-20`
                               : 'bg-slate-800 hover:bg-slate-750 border border-slate-650'
                           }`}
                           style={{
@@ -1960,30 +2161,165 @@ export default function Timeline({
                           </div>
                         </div>
 
-                        {/* Transition Button Between Consecutive Clips on this track */}
-                        {idx < trackClips.length - 1 && (
-                          <div
-                            className="absolute top-1/2 -translate-y-1/2 -ml-3 z-30 pointer-events-auto"
-                            style={{ left: `${((clip.timelineStart + clip.clipDur) / timelineViewDuration) * 100}%` }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedClipId(clip.id);
-                              setActiveTab('transitions');
-                            }}
-                          >
-                            <button
-                              type="button"
-                              className={`w-5 h-5 rounded-full flex items-center justify-center border shadow-lg transition cursor-pointer ${
-                                clip.transitionToNext && clip.transitionToNext !== 'none'
-                                ? 'bg-amber-500 border-amber-300 text-slate-950 scale-110'
-                                : 'bg-slate-800 hover:bg-slate-750 border-slate-600 text-slate-300'
-                              }`}
-                              title="Abrir painel de Transições para este corte"
+                        {/* Transition Span & Interactive Popover Between Consecutive Clips on this track */}
+                        {idx < trackClips.length - 1 && (() => {
+                          const nextClip = trackClips[idx + 1];
+                          const hasTr = Boolean(clip.transitionToNext && clip.transitionToNext !== 'none');
+                          const trDur = Number(clip.transitionDuration) || 0.5;
+                          const cutPct = ((clip.timelineStart + clip.clipDur) / timelineViewDuration) * 100;
+                          const trWidthPct = timelineViewDuration > 0 ? (trDur / timelineViewDuration) * 100 : 0;
+                          const isMenuOpen = transitionMenuClipId === clip.id;
+
+                          return (
+                            <div
+                              className="absolute top-1/2 -translate-y-1/2 z-30 pointer-events-auto flex items-center justify-center"
+                              style={{
+                                left: hasTr ? `${Math.max(0, cutPct - trWidthPct / 2)}%` : `${cutPct}%`,
+                                width: hasTr ? `${Math.max(trWidthPct, 2)}%` : undefined,
+                                minWidth: hasTr ? '36px' : undefined,
+                                transform: hasTr ? 'translateY(-50%)' : 'translate(-50%, -50%)'
+                              }}
                             >
-                              <ArrowRightLeft className="w-2.5 h-2.5" />
-                            </button>
-                          </div>
-                        )}
+                              {hasTr ? (
+                                <div className="relative w-full h-7 rounded-md bg-amber-500/85 hover:bg-amber-400/95 border border-amber-200 shadow-lg flex items-center justify-between px-0.5 text-slate-950 transition">
+                                  {/* Left resize handle */}
+                                  <div
+                                    onPointerDown={(e) => handleTransitionResizeStart(e, clip, nextClip, 'left')}
+                                    className="w-1.5 h-5 rounded-sm bg-slate-950/30 hover:bg-slate-950/70 cursor-ew-resize shrink-0"
+                                    title="Arraste para ajustar duração da transição"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedClipId(clip.id);
+                                      setTransitionMenuClipId(isMenuOpen ? null : clip.id);
+                                    }}
+                                    className="flex-1 flex items-center justify-center gap-0.5 text-[9px] font-extrabold cursor-pointer truncate px-0.5"
+                                    title={`Transição: ${clip.transitionToNext} (${trDur.toFixed(1)}s) — Clique para editar ou arraste as bordas`}
+                                  >
+                                    <ArrowRightLeft className="w-2.5 h-2.5 shrink-0" />
+                                    <span>{trDur.toFixed(1)}s</span>
+                                  </button>
+                                  {/* Right resize handle */}
+                                  <div
+                                    onPointerDown={(e) => handleTransitionResizeStart(e, clip, nextClip, 'right')}
+                                    className="w-1.5 h-5 rounded-sm bg-slate-950/30 hover:bg-slate-950/70 cursor-ew-resize shrink-0"
+                                    title="Arraste para ajustar duração da transição"
+                                  />
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedClipId(clip.id);
+                                    setTransitionMenuClipId(isMenuOpen ? null : clip.id);
+                                  }}
+                                  className="w-5 h-5 rounded-full flex items-center justify-center border shadow-lg transition cursor-pointer bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-300"
+                                  title="Clique para adicionar ou editar transição"
+                                >
+                                  <ArrowRightLeft className="w-2.5 h-2.5" />
+                                </button>
+                              )}
+
+                              {isMenuOpen && (
+                                <>
+                                  <div
+                                    className="fixed inset-0 z-40"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setTransitionMenuClipId(null);
+                                    }}
+                                  />
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-56 bg-slate-900 border border-amber-500/60 rounded-xl shadow-2xl p-2.5 z-50 space-y-2 text-xs"
+                                  >
+                                    <div className="flex items-center justify-between">
+                                      <span className="font-bold text-amber-300 text-[11px]">Editar Transição</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setTransitionMenuClipId(null);
+                                          setActiveTab('transitions');
+                                        }}
+                                        className="text-[10px] text-cyan-300 hover:underline cursor-pointer"
+                                      >
+                                        Mais efeitos →
+                                      </button>
+                                    </div>
+
+                                    <div className="grid grid-cols-3 gap-1">
+                                      {[
+                                        { id: 'fade', label: 'Fade' },
+                                        { id: 'dissolve', label: 'Dissolve' },
+                                        { id: 'slideleft', label: 'Slide' },
+                                        { id: 'wipeleft', label: 'Wipe' },
+                                        { id: 'zoomin', label: 'Zoom' },
+                                        { id: 'none', label: 'Nenhuma' }
+                                      ].map(opt => (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() => {
+                                            toggleTransition(clip.id, opt.id);
+                                            if (opt.id === 'none') setTransitionMenuClipId(null);
+                                          }}
+                                          className={`px-1.5 py-1 rounded text-[10px] font-semibold border cursor-pointer transition ${
+                                            (clip.transitionToNext || 'none') === opt.id
+                                              ? 'bg-amber-500 text-slate-950 border-amber-300 font-bold'
+                                              : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                                          }`}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      ))}
+                                    </div>
+
+                                    {hasTr && (
+                                      <div className="space-y-1.5 pt-1 border-t border-slate-800">
+                                        <div className="flex items-center justify-between text-[10px] text-slate-300">
+                                          <span>Duração</span>
+                                          <span className="font-mono text-amber-300 font-bold">{trDur.toFixed(1)}s</span>
+                                        </div>
+                                        <input
+                                          type="range"
+                                          min="0.1"
+                                          max="3.0"
+                                          step="0.1"
+                                          value={trDur}
+                                          onChange={(e) => {
+                                            const v = parseFloat(e.target.value);
+                                            setClips(prev => prev.map(c => c.id === clip.id ? { ...c, transitionDuration: v } : c));
+                                          }}
+                                          className="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer accent-amber-400"
+                                        />
+                                        <div className="flex items-center gap-1">
+                                          {[0.3, 0.5, 1.0, 1.5].map(sec => (
+                                            <button
+                                              key={sec}
+                                              type="button"
+                                              onClick={() => setClips(prev => prev.map(c => c.id === clip.id ? { ...c, transitionDuration: sec } : c))}
+                                              className={`flex-1 py-0.5 rounded text-[9px] font-mono border cursor-pointer ${
+                                                Math.abs(trDur - sec) < 0.05
+                                                  ? 'bg-amber-500/30 border-amber-400 text-amber-200 font-bold'
+                                                  : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+                                              }`}
+                                            >
+                                              {sec}s
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </React.Fragment>
                     );
                   })}
