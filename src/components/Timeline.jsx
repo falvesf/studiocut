@@ -138,6 +138,7 @@ export default function Timeline({
   setSelectedAudioClipId = () => {},
   setActiveTab = () => {},
   onImportToTrack = null,
+  onImportToAudioTrack = null,
   undo = () => {},
   redo = () => {},
   canUndo = false,
@@ -1918,10 +1919,18 @@ export default function Timeline({
               >
                 {trackAudioClips.length === 0 ? (
                   <div
-                    onClick={() => setActiveTab('audio')}
-                    className="w-full h-full rounded border border-dashed border-slate-800/80 flex items-center justify-center text-[10px] text-slate-600 hover:text-slate-400 cursor-pointer transition"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onImportToAudioTrack) {
+                        onImportToAudioTrack(aTrack.id);
+                      } else {
+                        setActiveTab('audio');
+                      }
+                    }}
+                    className="w-full h-full rounded border border-dashed border-slate-800/80 flex items-center justify-center text-[10px] text-slate-400 hover:text-emerald-300 hover:border-emerald-500/50 cursor-pointer transition"
                   >
-                    + {aTrack.name || `Áudio ${aIdx + 1}`} — Arraste um áudio aqui ou clique para adicionar
+                    + {aTrack.name || `Áudio ${aIdx + 1}`} — Clique para importar áudio ou música
                   </div>
                 ) : (
                   trackAudioClips.map((ac) => {

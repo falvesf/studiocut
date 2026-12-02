@@ -130,6 +130,8 @@ export default function App() {
 
   const fileInputRef = useRef(null);
   const importTargetTrackRef = useRef(null);
+  const audioFileInputRef = useRef(null);
+  const importTargetAudioTrackRef = useRef(null);
   const videoRef = useRef(null);
 
   // Universal Undo / Redo History System (Ctrl+Z / Ctrl+Y)
@@ -743,6 +745,73 @@ export default function App() {
     fileInputRef.current?.click();
   };
 
+  const handleImportForAudioTrack = (audioTrackId) => {
+    importTargetAudioTrackRef.current = audioTrackId;
+    audioFileInputRef.current?.click();
+  };
+
+  const handleAudioFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || importProgress) {
+      importTargetAudioTrackRef.current = null;
+      return;
+    }
+    const targetAudioTrackId = importTargetAudioTrackRef.current || (audioTracks[0]?.id || 'atrack_1');
+    importTargetAudioTrackRef.current = null;
+
+    try {
+      const data = await uploadMediaWithProgress(file, setImportProgress);
+      if (data.success) {
+        const dur = Math.max(0.5, data.info?.duration || 10);
+        setMediaList(prev => {
+          if (prev.some(m => m.url === data.url || m.path === data.path)) return prev;
+          return [
+            ...prev,
+            {
+              id: `media_${Date.now()}`,
+              name: data.originalName,
+              filename: data.filename,
+              path: data.path,
+              url: data.url,
+              type: 'audio',
+              duration: dur,
+              width: 0,
+              height: 0
+            }
+          ];
+        });
+
+        const newAudioId = `aclip_${Date.now()}`;
+        const newAudioClip = {
+          id: newAudioId,
+          audioTrackId: targetAudioTrackId,
+          name: data.originalName || file.name,
+          path: data.path,
+          url: data.url,
+          duration: dur,
+          start: 0,
+          end: dur,
+          timelineStart: Math.max(0, Number(currentTime) || 0),
+          volume: 1.0,
+          speed: 1.0,
+          fadeIn: 0,
+          fadeOut: 0,
+          muted: false
+        };
+        setAudioClips(prev => [...prev, newAudioClip]);
+        setSelectedAudioClipId(newAudioId);
+        setActiveTab('audio');
+      } else {
+        showAlert('Erro no envio do áudio: ' + (data.error || 'Desconhecido'));
+      }
+    } catch (err) {
+      showAlert('Erro ao importar áudio: ' + err.message);
+    } finally {
+      setImportProgress(null);
+      if (e.target) e.target.value = '';
+    }
+  };
+
   const handleVideoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file || importProgress) {
@@ -1178,6 +1247,13 @@ export default function App() {
         className="hidden"
         onChange={handleVideoUpload}
       />
+      <input
+        type="file"
+        ref={audioFileInputRef}
+        accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg"
+        className="hidden"
+        onChange={handleAudioFileUpload}
+      />
 
       {/* Main Body */}
       <div className="flex-1 flex overflow-hidden">
@@ -1400,6 +1476,7 @@ export default function App() {
         setSelectedAudioClipId={setSelectedAudioClipId}
         setActiveTab={setActiveTab}
         onImportToTrack={handleImportForTrack}
+        onImportToAudioTrack={handleImportForAudioTrack}
         undo={undo}
         redo={redo}
         canUndo={canUndo}
