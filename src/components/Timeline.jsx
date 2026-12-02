@@ -26,7 +26,8 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize2,
-  Type
+  Type,
+  Copy
 } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
 import { TRANSITIONS_CATALOG } from '../utils/transitionsCatalog.js';
@@ -1304,10 +1305,86 @@ export default function Timeline({
     }
   };
 
+  // Clone currently selected Subtitle, Audio Clip, or Video/Photo/Object Clip (without duplicating in Media Bank)
+  const handleCloneActiveSelection = () => {
+    if (selectedSubtitleId) {
+      const orig = subtitles.find(s => s.id === selectedSubtitleId);
+      if (!orig) return;
+      const dur = Math.max(0.2, (orig.end || 0) - (orig.start || 0));
+      const isOutside = currentTime < orig.start - 0.05 || currentTime > orig.end + 0.05;
+      const newStart = Number((isOutside ? currentTime : orig.end).toFixed(3));
+      const cloned = {
+        ...orig,
+        id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        start: newStart,
+        end: Number((newStart + dur).toFixed(3)),
+        keyframes: orig.keyframes ? JSON.parse(JSON.stringify(orig.keyframes)) : undefined
+      };
+      const nextSubs = [...subtitles, cloned];
+      setSubtitles(nextSubs);
+      setSelectedSubtitleId(cloned.id);
+      setCurrentTime(newStart);
+      pushHistorySnapshot(clips, tracks, selectedClipId, { subtitles: nextSubs, selectedSubtitleId: cloned.id });
+      return;
+    }
+
+    if (selectedAudioClipId) {
+      const orig = audioClips.find(a => a.id === selectedAudioClipId);
+      if (!orig) return;
+      const dur = Math.max(0.2, ((orig.end || 10) - (orig.start || 0)) / (orig.speed || 1.0));
+      const origStart = orig.timelineStart || 0;
+      const isOutside = currentTime < origStart - 0.05 || currentTime > origStart + dur + 0.05;
+      const newStart = Number((isOutside ? currentTime : origStart + dur).toFixed(3));
+      const cloned = {
+        ...orig,
+        id: `aclip_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        timelineStart: newStart,
+        keyframes: orig.keyframes ? JSON.parse(JSON.stringify(orig.keyframes)) : undefined
+      };
+      const nextAudio = [...audioClips, cloned];
+      setAudioClips(nextAudio);
+      setSelectedAudioClipId(cloned.id);
+      setCurrentTime(newStart);
+      pushHistorySnapshot(clips, tracks, selectedClipId, { audioClips: nextAudio, selectedAudioClipId: cloned.id });
+      return;
+    }
+
+    if (selectedClipId) {
+      const orig = clipsWithTimeline.find(c => c.id === selectedClipId) || clips.find(c => c.id === selectedClipId);
+      if (!orig) return;
+      const dur = Math.max(0.2, ((orig.end || 5) - (orig.start || 0)) / (orig.speed || 1.0));
+      const origStart = orig.timelineStart ?? orig.start ?? 0;
+      const isOutside = currentTime < origStart - 0.05 || currentTime > origStart + dur + 0.05;
+      const newStart = Number((isOutside ? currentTime : origStart + dur).toFixed(3));
+      const { clipDur: _cd, timelineEnd: _te, ...cleanOrig } = orig;
+      const cloned = {
+        ...cleanOrig,
+        id: `clone_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        timelineStart: newStart,
+        transitionToNext: 'none',
+        keyframes: orig.keyframes ? JSON.parse(JSON.stringify(orig.keyframes)) : undefined,
+        shapeConfig: orig.shapeConfig ? JSON.parse(JSON.stringify(orig.shapeConfig)) : undefined
+      };
+      const nextClips = [...clips, cloned];
+      setClips(nextClips);
+      setSelectedClipId(cloned.id);
+      setSelectedClipIds([cloned.id]);
+      setCurrentTime(newStart);
+      pushHistorySnapshot(nextClips, tracks, cloned.id);
+    }
+  };
+
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (selectedSubtitleId || selectedAudioClipId || selectedClipId) {
+          e.preventDefault();
+          handleCloneActiveSelection();
+        }
+        return;
+      }
       if (e.key === 's' || e.key === 'S' || e.key === 'c' || e.key === 'C') {
         e.preventDefault();
         handleSplit();
@@ -1583,15 +1660,26 @@ export default function Timeline({
           )}
 
           {(selectedSubtitleId || selectedAudioClipId || selectedClipId) && (
-            <button
-              type="button"
-              onClick={() => handleDeleteActiveSelection(false)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/40 font-semibold transition cursor-pointer ml-1"
-              title="Excluir o trecho selecionado (Atalho: Delete)"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Excluir Trecho</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleCloneActiveSelection}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-500/40 font-semibold transition cursor-pointer ml-1"
+                title="Clonar mídia, legenda, áudio ou objeto selecionado (Atalho: Ctrl+D)"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Clonar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteActiveSelection(false)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/40 font-semibold transition cursor-pointer ml-1"
+                title="Excluir o trecho selecionado (Atalho: Delete)"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Excluir Trecho</span>
+              </button>
+            </>
           )}
 
           <div className="hidden xl:flex items-center gap-2 bg-slate-900 px-2.5 py-1 rounded-md border border-slate-800 font-mono text-[11px] ml-1">
