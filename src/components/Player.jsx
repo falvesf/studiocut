@@ -690,9 +690,6 @@ export default function Player({
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         setTransformHud(null);
-        if (!moved && !isOverlay) {
-          togglePlay();
-        }
       };
 
       window.addEventListener('pointermove', onMove);

@@ -469,7 +469,16 @@ export default function Timeline({
     setSelectedAudioClipId(null);
     setSelectedSubtitleId(null);
 
+    const contentEl = timelineContentRef.current || trackAreaRef.current;
+    const rect = contentEl ? contentEl.getBoundingClientRect() : { left: 0, width: 1000 };
+    const clickRatio = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0;
+    const exactClickTime = Math.max(
+      clip.timelineStart || 0,
+      Math.min((clip.timelineStart || 0) + clip.clipDur, clickRatio * timelineViewDuration)
+    );
+
     if (e.ctrlKey || e.metaKey) {
+      setCurrentTime(Number(exactClickTime.toFixed(3)));
       setSelectedClipIds(prev => {
         const base = prev.length > 0 ? prev : (selectedClipId ? [selectedClipId] : []);
         const exists = base.includes(clip.id);
@@ -481,6 +490,7 @@ export default function Timeline({
     }
 
     if (e.shiftKey && selectedClipId) {
+      setCurrentTime(Number(exactClickTime.toFixed(3)));
       const sameTrack = [...(tracksClipsMap[clip.trackId || 'track_1'] || [])]
         .sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0));
       const idxA = sameTrack.findIndex(c => c.id === selectedClipId);
@@ -502,9 +512,8 @@ export default function Timeline({
     const origStart = clip.timelineStart || 0;
     const origTrackId = clip.trackId || 'track_1';
     const clipDur = clip.clipDur;
+    let moved = false;
 
-    const contentEl = timelineContentRef.current || trackAreaRef.current;
-    const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
     const pxPerSec = rect.width / timelineViewDuration;
 
     setDragClipState({
@@ -522,6 +531,7 @@ export default function Timeline({
     const onPointerMove = (moveEvent) => {
       const deltaX = moveEvent.clientX - startX;
       const deltaY = moveEvent.clientY - startY;
+      if (!moved && Math.hypot(deltaX, deltaY) >= 4) moved = true;
       const deltaSec = deltaX / pxPerSec;
       let rawStart = Math.max(0, origStart + deltaSec);
 
@@ -607,6 +617,10 @@ export default function Timeline({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       setSnapGuideTime(null);
+
+      if (!moved) {
+        setCurrentTime(Number(exactClickTime.toFixed(3)));
+      }
 
       setDragClipState(latest => {
         if (!latest) return null;
@@ -1970,13 +1984,12 @@ export default function Timeline({
           {/* Drop Zone: Soltar aqui para criar nova camada acima */}
           <div
             data-drop-new-track="above"
-            onClick={() => handleAddTrackAbove()}
-            className={`mx-1 my-0.5 rounded-lg border-2 border-dashed flex items-center justify-center text-xs font-bold transition-all duration-150 shrink-0 relative overflow-hidden cursor-pointer ${
+            className={`mx-1 my-0.5 rounded-lg border-2 border-dashed flex items-center justify-center text-xs font-bold transition-all duration-150 shrink-0 relative overflow-hidden ${
               dragClipState?.currentTrackId === '__new_track_above__'
                 ? 'h-9 bg-indigo-600/40 border-cyan-400 text-cyan-200 shadow-xl shadow-cyan-500/30 scale-[1.01]'
                 : dragClipState
                 ? 'h-8 bg-slate-900/80 border-indigo-500/50 text-indigo-300'
-                : 'h-7 bg-slate-900/40 border-slate-800/80 hover:border-slate-700 hover:bg-slate-900/60 text-slate-500 hover:text-slate-300'
+                : 'h-7 bg-slate-900/40 border-slate-800/80 text-slate-500'
             }`}
           >
             {dragClipState?.currentTrackId === '__new_track_above__' ? (
@@ -1992,12 +2005,12 @@ export default function Timeline({
                 <span className="truncate">✨ Solte para criar Faixa {tracks.length + 1}</span>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5 text-[11px] pointer-events-none select-none">
                 <Plus className={`w-3.5 h-3.5 ${dragClipState ? 'text-cyan-400 animate-pulse' : 'text-slate-500'}`} />
                 <span>
                   {dragClipState
                     ? `Arraste até aqui para criar Faixa ${tracks.length + 1} acima`
-                    : `+ Arraste um trecho aqui ou clique para criar Faixa ${tracks.length + 1} acima`}
+                    : `Arraste um trecho aqui para criar Faixa ${tracks.length + 1} (ou use + à esquerda)`}
                 </span>
               </div>
             )}
@@ -2172,20 +2185,22 @@ export default function Timeline({
 
                           return (
                             <div
-                              className="absolute top-1/2 -translate-y-1/2 z-30 pointer-events-auto flex items-center justify-center"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              className="absolute top-1/2 pointer-events-auto flex items-center justify-center"
                               style={{
-                                left: hasTr ? `${Math.max(0, cutPct - trWidthPct / 2)}%` : `${cutPct}%`,
-                                width: hasTr ? `${Math.max(trWidthPct, 2)}%` : undefined,
-                                minWidth: hasTr ? '36px' : undefined,
-                                transform: hasTr ? 'translateY(-50%)' : 'translate(-50%, -50%)'
+                                left: `${cutPct}%`,
+                                width: hasTr ? `${trWidthPct}%` : undefined,
+                                minWidth: hasTr ? '26px' : undefined,
+                                transform: 'translate(-50%, -50%)',
+                                zIndex: isMenuOpen ? 50 : 30
                               }}
                             >
                               {hasTr ? (
-                                <div className="relative w-full h-7 rounded-md bg-amber-500/85 hover:bg-amber-400/95 border border-amber-200 shadow-lg flex items-center justify-between px-0.5 text-slate-950 transition">
+                                <div className="relative w-full h-5 rounded-md bg-amber-500/90 hover:bg-amber-400 border border-amber-200 shadow-md flex items-center justify-between px-0.5 text-slate-950 transition">
                                   {/* Left resize handle */}
                                   <div
                                     onPointerDown={(e) => handleTransitionResizeStart(e, clip, nextClip, 'left')}
-                                    className="w-1.5 h-5 rounded-sm bg-slate-950/30 hover:bg-slate-950/70 cursor-ew-resize shrink-0"
+                                    className="w-1 h-3.5 rounded-sm bg-slate-950/35 hover:bg-slate-950/80 cursor-ew-resize shrink-0"
                                     title="Arraste para ajustar duração da transição"
                                   />
                                   <button
@@ -2195,16 +2210,15 @@ export default function Timeline({
                                       setSelectedClipId(clip.id);
                                       setTransitionMenuClipId(isMenuOpen ? null : clip.id);
                                     }}
-                                    className="flex-1 flex items-center justify-center gap-0.5 text-[9px] font-extrabold cursor-pointer truncate px-0.5"
-                                    title={`Transição: ${clip.transitionToNext} (${trDur.toFixed(1)}s) — Clique para editar ou arraste as bordas`}
+                                    className="flex-1 flex items-center justify-center gap-0.5 text-[8px] font-extrabold cursor-pointer truncate px-0.5"
+                                    title={`Transição: ${clip.transitionToNext} (${trDur.toFixed(1)}s) — Clique para editar ou remover`}
                                   >
-                                    <ArrowRightLeft className="w-2.5 h-2.5 shrink-0" />
                                     <span>{trDur.toFixed(1)}s</span>
                                   </button>
                                   {/* Right resize handle */}
                                   <div
                                     onPointerDown={(e) => handleTransitionResizeStart(e, clip, nextClip, 'right')}
-                                    className="w-1.5 h-5 rounded-sm bg-slate-950/30 hover:bg-slate-950/70 cursor-ew-resize shrink-0"
+                                    className="w-1 h-3.5 rounded-sm bg-slate-950/35 hover:bg-slate-950/80 cursor-ew-resize shrink-0"
                                     title="Arraste para ajustar duração da transição"
                                   />
                                 </div>
