@@ -326,6 +326,7 @@ export default function Timeline({
     e.preventDefault();
     e.stopPropagation();
     setSelectedClipId(null);
+    setSelectedSubtitleId(null);
     setSelectedAudioClipId(ac.id);
     setActiveTab('audio');
 
@@ -395,6 +396,7 @@ export default function Timeline({
     e.preventDefault();
     e.stopPropagation();
     setSelectedClipId(null);
+    setSelectedSubtitleId(null);
     setSelectedAudioClipId(ac.id);
     setActiveTab('audio');
     isDraggingTrim.current = { clipId: ac.id, edge };

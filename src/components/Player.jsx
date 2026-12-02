@@ -344,7 +344,8 @@ export default function Player({
   audioClips = [],
   audioTracks = [{ id: 'atrack_1', name: 'Áudio 1', muted: false, locked: false }],
   audioTrack = null,
-  audioVolume = 1.0
+  audioVolume = 1.0,
+  setSelectedAudioClipId = () => {}
 }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
@@ -610,6 +611,8 @@ export default function Player({
       if (e.button !== 0 || !targetClip) return;
       e.stopPropagation();
 
+      setSelectedSubtitleId(null);
+      setSelectedAudioClipId(null);
       setSelectedClipId(targetClip.id);
       const stageEl = videoStageRef.current;
       if (!stageEl) return;

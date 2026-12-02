@@ -36,6 +36,7 @@ function getUserDataDir() {
 
 const USER_DATA_DIR = getUserDataDir();
 const UPLOADS_DIR = path.join(USER_DATA_DIR, 'uploads');
+const ELEMENTS_DIR = path.join(USER_DATA_DIR, 'elements');
 const OUTPUT_DIR = path.join(USER_DATA_DIR, 'output');
 const MODELS_DIR = path.join(USER_DATA_DIR, 'models');
 const PROJECTS_DIR = path.join(USER_DATA_DIR, 'projects');
@@ -46,7 +47,7 @@ const WHISPER_MODEL = fs.existsSync(APPDATA_WHISPER_MODEL)
   ? APPDATA_WHISPER_MODEL
   : (fs.existsSync(LEGACY_WHISPER_MODEL) ? LEGACY_WHISPER_MODEL : APPDATA_WHISPER_MODEL);
 
-[USER_DATA_DIR, UPLOADS_DIR, OUTPUT_DIR, MODELS_DIR, PROJECTS_DIR].forEach(dir => {
+[USER_DATA_DIR, UPLOADS_DIR, ELEMENTS_DIR, OUTPUT_DIR, MODELS_DIR, PROJECTS_DIR].forEach(dir => {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 });
 console.log(`[StudioCut] Diretório de dados do usuário: ${USER_DATA_DIR}`);
@@ -57,8 +58,9 @@ const PORT = 4000;
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-// Serve uploaded and rendered files with HTTP Range support for video scrubbing
+// Serve uploaded, generated elements, and rendered files with HTTP Range support
 app.use('/media', express.static(UPLOADS_DIR));
+app.use('/elements', express.static(ELEMENTS_DIR));
 app.use('/output', express.static(OUTPUT_DIR));
 
 // Serve Frontend Build
@@ -176,6 +178,10 @@ app.get('/api/media', async (req, res) => {
 
         const ext = path.extname(f).toLowerCase();
         if (!['.mp3', '.wav', '.aac', '.m4a', '.ogg', '.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.mov', '.avi', '.mkv', '.webm'].includes(ext)) {
+          continue;
+        }
+        // Skip internal generated objects/wallpapers/emojis if any legacy ones are in UPLOADS_DIR
+        if (/^(Wallpaper_|Emoji_|Objeto_)/i.test(f)) {
           continue;
         }
 
@@ -986,7 +992,7 @@ app.delete('/api/projects/:id', (req, res) => {
   }
 });
 
-// Save generated vector shape / emoji / wallpaper PNG to UPLOADS_DIR
+// Save generated vector shape / emoji / wallpaper PNG to ELEMENTS_DIR (kept separate from external Media Pool)
 app.post('/api/elements/save', (req, res) => {
   try {
     const { dataUrl, name = 'objeto' } = req.body || {};
@@ -999,13 +1005,13 @@ app.post('/api/elements/save', (req, res) => {
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 32) || 'objeto';
     const filename = `${safeName}_${Date.now()}.png`;
-    const filePath = path.join(UPLOADS_DIR, filename);
+    const filePath = path.join(ELEMENTS_DIR, filename);
     fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
     res.json({
       success: true,
       filename,
       path: filePath,
-      url: `/media/${encodeURIComponent(filename)}`
+      url: `/elements/${encodeURIComponent(filename)}`
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1015,7 +1021,7 @@ app.post('/api/elements/save', (req, res) => {
 // SPA fallback for frontend routes
 app.use((req, res, next) => {
   if (req.method !== 'GET') return next();
-  if (req.path.startsWith('/api') || req.path.startsWith('/media') || req.path.startsWith('/output')) {
+  if (req.path.startsWith('/api') || req.path.startsWith('/media') || req.path.startsWith('/elements') || req.path.startsWith('/output')) {
     return next();
   }
   const indexPath = path.join(DIST_DIR, 'index.html');

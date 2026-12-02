@@ -1241,6 +1241,8 @@ export default function App() {
       muted: true
     };
     setClips(prev => [...prev, newClip]);
+    setSelectedAudioClipId(null);
+    setSelectedSubtitleId(null);
     setSelectedClipId(newClipId);
     if (!videoUrl) {
       setVideoUrl(url);
@@ -1333,6 +1335,7 @@ export default function App() {
           audioTracks={audioTracks}
           audioTrack={audioTrack}
           audioVolume={audioVolume}
+          setSelectedAudioClipId={setSelectedAudioClipId}
         />
 
         {/* Right Sidebar: Tools & Tabs */}
