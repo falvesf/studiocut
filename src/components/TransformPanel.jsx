@@ -43,7 +43,6 @@ export default function TransformPanel({
     const existingKfs = selectedClip.keyframes?.[prop] || [];
     if (existingKfs.length > 0) {
       updateSelectedClip({
-        [prop]: value,
         keyframes: { ...(selectedClip.keyframes || {}), [prop]: upsertKeyframe(existingKfs, localTime, value) }
       });
     } else {

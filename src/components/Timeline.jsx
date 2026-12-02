@@ -31,8 +31,9 @@ import {
 import { useDialog } from './DialogProvider.jsx';
 import { TRANSITIONS_CATALOG } from '../utils/transitionsCatalog.js';
 import { extractWaveformPeaks } from '../utils/waveformHelper.js';
+import { evaluateKeyframes } from '../utils/keyframeHelper.js';
 
-function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, fadeIn = 0, fadeOut = 0, speed = 1 }) {
+function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, volumeKeyframes = [], fadeIn = 0, fadeOut = 0, speed = 1 }) {
   const [peaks, setPeaks] = useState([]);
 
   useEffect(() => {
@@ -66,8 +67,12 @@ function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, 
       {visiblePeaks.length > 0 && visiblePeaks.map((amp, i) => {
         const barW = 1000 / visiblePeaks.length;
         const x = i * barW;
-        const scaledAmp = Math.min(1, amp * Math.min(1.8, Math.max(0.25, volume)));
-        const h = Math.max(6, scaledAmp * 88);
+        const barLocalTime = (i / Math.max(1, visiblePeaks.length - 1)) * clipTimelineDur;
+        const barVol = volumeKeyframes.length > 0
+          ? evaluateKeyframes(volumeKeyframes, barLocalTime, volume)
+          : volume;
+        const scaledAmp = Math.min(1, amp * Math.min(1.8, Math.max(0.05, barVol)));
+        const h = Math.max(3, scaledAmp * 88);
         const y = 100 - h;
         return (
           <rect
@@ -2046,6 +2051,7 @@ export default function Timeline({
                           end={ac.end || ac.duration || aSourceDur}
                           duration={ac.duration || aSourceDur}
                           volume={ac.muted ? 0 : (ac.volume ?? 1)}
+                          volumeKeyframes={ac.muted ? [] : (ac.keyframes?.volume || [])}
                           fadeIn={ac.fadeIn || 0}
                           fadeOut={ac.fadeOut || 0}
                           speed={aSpeed}
@@ -2071,7 +2077,11 @@ export default function Timeline({
 
                           <div className="flex items-center gap-1 shrink-0 pointer-events-auto">
                             <span className="px-1 py-0.5 rounded bg-slate-950/75 text-amber-300 font-mono text-[8px]">
-                              {ac.muted ? '0%' : `${Math.round((ac.volume ?? 1) * 100)}%`}
+                              {ac.muted
+                                ? '0%'
+                                : ac.keyframes?.volume?.length > 0
+                                ? `◆ ${Math.round(evaluateKeyframes(ac.keyframes.volume, Math.max(0, currentTime - aStart), ac.volume ?? 1) * 100)}%`
+                                : `${Math.round((ac.volume ?? 1) * 100)}%`}
                             </span>
                             {Math.abs(aSpeed - 1) > 0.01 && (
                               <span className="px-1 py-0.5 rounded bg-slate-950/75 text-cyan-300 font-mono text-[8px]">

@@ -330,7 +330,6 @@ export default function AudioPanel({
                   const val = parseFloat(e.target.value);
                   if (clipVolKfs.length > 0) {
                     updateSelectedClip({
-                      volume: val,
                       keyframes: { ...(selectedClip.keyframes || {}), volume: upsertKeyframe(clipVolKfs, clipLocalTime, val) }
                     });
                   } else {
@@ -469,7 +468,6 @@ export default function AudioPanel({
                   const val = parseFloat(e.target.value);
                   if (audioVolKfs.length > 0) {
                     updateSelectedAudioClip({
-                      volume: val,
                       keyframes: { ...(selectedAudioClip.keyframes || {}), volume: upsertKeyframe(audioVolKfs, audioLocalTime, val) }
                     });
                   } else {

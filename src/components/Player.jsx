@@ -90,8 +90,12 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
     }
     const clampedGain = Math.min(2, Math.max(0, vol));
 
-    if (audioGainRef.current) {
-      audioGainRef.current.gain.value = clampedGain;
+    if (audioGainRef.current && audioCtxRef.current) {
+      try {
+        audioGainRef.current.gain.setValueAtTime(clampedGain, audioCtxRef.current.currentTime);
+      } catch {
+        audioGainRef.current.gain.value = clampedGain;
+      }
       audioEl.volume = 1;
     } else {
       audioEl.volume = Math.min(1, clampedGain);
