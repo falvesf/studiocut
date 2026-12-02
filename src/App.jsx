@@ -1408,6 +1408,7 @@ export default function App() {
                 clips={clips}
                 setClips={setClips}
                 selectedClipId={selectedClipId}
+                setSelectedClipId={setSelectedClipId}
               />
             )}
 

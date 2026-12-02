@@ -8,7 +8,8 @@ export default function ElementsPanel({
   onInsertWallpaper,
   clips = [],
   setClips = () => {},
-  selectedClipId = null
+  selectedClipId = null,
+  setSelectedClipId = () => {}
 }) {
   const { showAlert } = useDialog();
   const [fillColor, setFillColor] = useState('#0A4A8F');
@@ -195,21 +196,33 @@ export default function ElementsPanel({
               'Personalizar Cores & Borda'
             )}
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              const next = !solidColor;
-              setSolidColor(next);
-              updateSelectedShape({ solidColor: next });
-            }}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition ${
-              solidColor
-                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
-                : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
-            }`}
-          >
-            {solidColor ? 'Cor Única' : 'Degradê (2 Cores)'}
-          </button>
+          <div className="flex items-center gap-1.5">
+            {selectedShapeClip && (
+              <button
+                type="button"
+                onClick={() => setSelectedClipId(null)}
+                className="px-2 py-0.5 rounded text-[10px] font-semibold border border-slate-700 bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition"
+                title="Ocultar seleção para ver as bordas sem marcação"
+              >
+                Ver limpo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !solidColor;
+                setSolidColor(next);
+                updateSelectedShape({ solidColor: next });
+              }}
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition ${
+                solidColor
+                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                  : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+              }`}
+            >
+              {solidColor ? 'Cor Única' : 'Degradê (2 Cores)'}
+            </button>
+          </div>
         </div>
         <div className="grid grid-cols-3 gap-2">
           <label className="flex items-center justify-between bg-slate-800/80 px-2 py-1 rounded border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
