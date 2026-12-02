@@ -1331,13 +1331,15 @@ export default function Player({
                         opacity: wholeAnim.opacity
                       }}
                     >
-                      <div
-                            } ${(subtitleStyle.uppercase ?? true) ? 'uppercase' : ''}`}
+                    <div
+                      className={`text-center px-3 py-1 rounded-lg whitespace-pre ${
+                        (subtitleStyle.bold ?? true) ? 'font-extrabold' : 'font-medium'
+                      } ${(subtitleStyle.uppercase ?? true) ? 'uppercase' : ''}`}
                       style={{
                         width: 'max-content',
                         fontFamily: subtitleStyle.fontFamily || 'Montserrat, sans-serif',
                         color: subtitleStyle.color || '#FACC15',
-                        fontSize: `${subtitleStyle.fontSize || 24} px`,
+                        fontSize: `${subtitleStyle.fontSize || 24}px`,
                         background:
                           subtitleStyle.bgColor === 'gradient-blue'
                             ? 'linear-gradient(90deg, rgba(14,116,144,0.94) 0%, rgba(14,116,144,0.6) 55%, rgba(14,116,144,0) 100%)'
