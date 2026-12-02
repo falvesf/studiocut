@@ -81,7 +81,7 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
       try {
         audioEl.currentTime = targetSrcTime;
         lastAudioSeekTimeRef.current = nowMs;
-      } catch (e) {}
+      } catch (e) { }
     }
 
     const baseVol = activeAudio.volume !== undefined ? activeAudio.volume : audioVolume;
@@ -121,11 +121,11 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
           audioCtxRef.current = ctx;
           audioGainRef.current = gain;
           audioEl.volume = 1;
-        } catch (e) {}
+        } catch (e) { }
       } else if (audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {});
+        audioCtxRef.current.resume().catch(() => { });
       }
-      audioEl.play().catch(() => {});
+      audioEl.play().catch(() => { });
     } else if (!isPlaying && !audioEl.paused) {
       audioEl.pause();
     }
@@ -146,7 +146,7 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
           try {
             el.currentTime = pending.targetSrcTime || 0;
             lastAudioSeekTimeRef.current = Date.now();
-          } catch (err) {}
+          } catch (err) { }
         }
       }}
     />
@@ -192,7 +192,7 @@ function OverlayVideoLayer({
     }
 
     if (isPlaying && el.paused) {
-      el.play().catch(() => {});
+      el.play().catch(() => { });
     } else if (!isPlaying && !el.paused) {
       el.pause();
     }
@@ -240,9 +240,8 @@ function OverlayVideoLayer({
           zIndex,
           transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio})`
         }}
-        className={`absolute inset-0 flex items-center justify-center cursor-move select-none ${
-          isSelected ? 'ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.35)]' : ''
-        }`}
+        className={`absolute inset-0 flex items-center justify-center cursor-move select-none ${isSelected ? 'ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.35)]' : ''
+          }`}
       >
         {isImg ? (
           <img
@@ -265,11 +264,11 @@ function OverlayVideoLayer({
             {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
               const posCls =
                 corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
-                corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
-                corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
-                corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                  corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                    corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
+                      corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                        corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                          '-bottom-1.5 -right-1.5 cursor-nwse-resize';
               return (
                 <div
                   key={corner}
@@ -292,21 +291,21 @@ export default function Player({
   setCurrentTime,
   duration,
   subtitles = [],
-  setSubtitles = () => {},
+  setSubtitles = () => { },
   selectedSubtitleId = null,
-  setSelectedSubtitleId = () => {},
+  setSelectedSubtitleId = () => { },
   subtitleStyle = {},
-  setSubtitleStyle = () => {},
+  setSubtitleStyle = () => { },
   muteOriginal = false,
   enhancement = 'none',
   targetAspect = 'auto',
-  setTargetAspect = () => {},
+  setTargetAspect = () => { },
   videoInfo = null,
   videoRef,
   clips = [],
-  setClips = () => {},
+  setClips = () => { },
   selectedClipId = null,
-  setSelectedClipId = () => {},
+  setSelectedClipId = () => { },
   tracks = [{ id: 'track_1', name: 'Faixa 1', visible: true, muted: false, locked: false }],
   logoOverlay = null,
   backgroundLayer = null,
@@ -328,153 +327,153 @@ export default function Player({
     ? (isVideoVertical ? '9:16' : '16:9')
     : targetAspect;
 
-  // Find ALL active main video clips at current project time (bottom-to-top for compositing)
+  // Find ALL active main video/object clips at current project time (bottom-to-top, supports multiple simultaneous objects on same track)
   const visibleTracks = tracks.filter(t => t.visible !== false);
   const activeVideoLayers = [];
   for (const t of visibleTracks) {
-    const c = clips.find(clip => {
-      if ((clip.trackId || 'track_1') !== t.id) return false;
-      if (clip.layerRole === 'background' || clip.layerRole === 'logo') return false;
-      const s = clip.timelineStart !== undefined ? clip.timelineStart : clip.start;
-      const dur = (clip.end - clip.start) / (clip.speed || 1.0);
-      return currentTime >= s && currentTime < (s + dur);
-    });
-    if (c) activeVideoLayers.push(c);
-  }
+      const matches = clips.filter(clip => {
+        if ((clip.trackId || 'track_1') !== t.id) return false;
+        if (clip.layerRole === 'background' || clip.layerRole === 'logo') return false;
+        const s = clip.timelineStart !== undefined ? clip.timelineStart : clip.start;
+        const dur = (clip.end - clip.start) / (clip.speed || 1.0);
+        return currentTime >= s && currentTime < (s + dur);
+      });
+      activeVideoLayers.push(...matches);
+    }
 
   const mainClipsFallback = clips.filter(c => c.layerRole !== 'background' && c.layerRole !== 'logo');
-  const activeClip = activeVideoLayers[0] || mainClipsFallback[0] || clips[0];
-  const overlayVideoLayers = activeVideoLayers.slice(1);
+    const activeClip = activeVideoLayers[0] || mainClipsFallback[0] || clips[0];
+    const overlayVideoLayers = activeVideoLayers.slice(1);
 
-  const isClipActiveAtNow = (clip) => {
-    const s = clip.timelineStart !== undefined ? clip.timelineStart : (clip.start || 0);
-    const dur = (clip.end - clip.start) / (clip.speed || 1.0);
-    return currentTime >= s && currentTime < (s + dur);
-  };
-
-  const visibleTrackIds = new Set(visibleTracks.map(t => t.id));
-  const activeBgClip = clips.find(c =>
-    c.layerRole === 'background' &&
-    visibleTrackIds.has(c.trackId || 'track_1') &&
-    isClipActiveAtNow(c)
-  ) || null;
-
-  const activeLogoClips = clips.filter(c =>
-    c.layerRole === 'logo' &&
-    visibleTrackIds.has(c.trackId || 'track_1') &&
-    isClipActiveAtNow(c)
-  );
-
-  // Active subtitle
-  const activeSub = subtitles.find(
-    s => currentTime >= s.start && currentTime <= s.end
-  );
-
-  // Stop playback automatically if project becomes empty
-  useEffect(() => {
-    if (clips.length === 0 && audioClips.length === 0 && duration <= 0) {
-      setIsPlaying(false);
-    }
-  }, [clips.length, audioClips.length, duration]);
-
-  // MASTER TIMELINE PLAYBACK ENGINE (Prevents any loop/stutter at clip junctions!)
-  useEffect(() => {
-    if (!isPlaying) return;
-    if (duration <= 0) {
-      setIsPlaying(false);
-      return;
-    }
-
-    let animId;
-    let lastTime = performance.now();
-
-    const loop = (now) => {
-      const dt = (now - lastTime) / 1000;
-      lastTime = now;
-
-      setCurrentTime(prev => {
-        const nextTime = prev + dt;
-        if (nextTime >= duration && duration > 0) {
-          setIsPlaying(false);
-          if (videoRef?.current) videoRef.current.pause();
-          return duration;
-        }
-        return nextTime;
-      });
-
-      animId = requestAnimationFrame(loop);
+    const isClipActiveAtNow = (clip) => {
+      const s = clip.timelineStart !== undefined ? clip.timelineStart : (clip.start || 0);
+      const dur = (clip.end - clip.start) / (clip.speed || 1.0);
+      return currentTime >= s && currentTime < (s + dur);
     };
 
-    animId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(animId);
-  }, [isPlaying, duration]);
+    const visibleTrackIds = new Set(visibleTracks.map(t => t.id));
+    const activeBgClip = clips.find(c =>
+      c.layerRole === 'background' &&
+      visibleTrackIds.has(c.trackId || 'track_1') &&
+      isClipActiveAtNow(c)
+    ) || null;
 
-  // Sync video element's source and playback position with current project time
-  useEffect(() => {
-    if (!videoRef?.current || !activeClip) return;
+    const activeLogoClips = clips.filter(c =>
+      c.layerRole === 'logo' &&
+      visibleTrackIds.has(c.trackId || 'track_1') &&
+      isClipActiveAtNow(c)
+    );
 
-    // Change source if different video
-    if (activeClip.videoUrl && !videoRef.current.src.endsWith(activeClip.videoUrl)) {
-      videoRef.current.src = activeClip.videoUrl;
-    }
+    // Active subtitle
+    const activeSub = subtitles.find(
+      s => currentTime >= s.start && currentTime <= s.end
+    );
 
-    // Set playback rate
-    videoRef.current.playbackRate = activeClip.speed || 1.0;
-
-    // Calculate source time for this active clip
-    const s = activeClip.timelineStart !== undefined ? activeClip.timelineStart : activeClip.start;
-    const dur = (activeClip.end - activeClip.start) / (activeClip.speed || 1.0);
-    const inRange = currentTime >= s && currentTime <= (s + dur);
-
-    // Imperatively enforce mute/volume (React's muted prop only sets defaultMuted)
-    // When clip has embedded audio, per-clip fadeIn/fadeOut controls its audio volume.
-    const clipMuted = muteOriginal || activeClipTrack?.muted === true || activeClip?.muted === true || activeClip?.audioExtracted === true;
-    const vFadeIn = activeClip?.fadeIn || 0;
-    const vFadeOut = activeClip?.fadeOut || 0;
-    const elapsedClip = Math.max(0, currentTime - s);
-    const remainingClip = Math.max(0, dur - elapsedClip);
-    let vFadeFactor = 1.0;
-    if (!clipMuted) {
-      if (vFadeIn > 0 && elapsedClip < vFadeIn) {
-        vFadeFactor *= Math.max(0, elapsedClip / vFadeIn);
+    // Stop playback automatically if project becomes empty
+    useEffect(() => {
+      if (clips.length === 0 && audioClips.length === 0 && duration <= 0) {
+        setIsPlaying(false);
       }
-      if (vFadeOut > 0 && remainingClip < vFadeOut) {
-        vFadeFactor *= Math.max(0, remainingClip / vFadeOut);
-      }
-    }
-    const rawClipVol = activeClip?.volume !== undefined ? activeClip.volume : 1.0;
-    const baseClipVol = evaluateKeyframes(activeClip?.keyframes?.volume, elapsedClip, rawClipVol);
-    videoRef.current.muted = clipMuted;
-    videoRef.current.volume = clipMuted
-      ? 0
-      : Math.min(1, Math.max(0, baseClipVol * vFadeFactor));
+    }, [clips.length, audioClips.length, duration]);
 
-    const isNewClip = prevClipIdRef.current !== activeClip.id;
-    prevClipIdRef.current = activeClip.id;
-
-    if (inRange) {
-      const targetSourceTime = activeClip.start + (currentTime - s) * (activeClip.speed || 1.0);
-      const drift = Math.abs(videoRef.current.currentTime - targetSourceTime);
-
-      // Keep in sync (instant snap on clip transition, when paused, or if audio/video drifts > 0.25s)
-      if (isNewClip || !isPlaying || drift > 0.25) {
-        videoRef.current.currentTime = targetSourceTime;
+    // MASTER TIMELINE PLAYBACK ENGINE (Prevents any loop/stutter at clip junctions!)
+    useEffect(() => {
+      if (!isPlaying) return;
+      if (duration <= 0) {
+        setIsPlaying(false);
+        return;
       }
 
-      if (isPlaying && videoRef.current.paused) {
-        videoRef.current.play().catch(() => {});
-      }
-    } else {
-      // In gap between clips
-      if (isPlaying && !videoRef.current.paused) {
-        videoRef.current.pause();
-      }
-    }
-  }, [currentTime, isPlaying, activeClip?.id, activeClip?.videoUrl, activeClip?.muted, activeClip?.audioExtracted, activeClip?.volume, activeClip?.fadeIn, activeClip?.fadeOut, muteOriginal]);
+      let animId;
+      let lastTime = performance.now();
 
-  const effectiveAudioList = audioClips.length > 0
-    ? audioClips
-    : (audioTrack?.url ? [{
+      const loop = (now) => {
+        const dt = (now - lastTime) / 1000;
+        lastTime = now;
+
+        setCurrentTime(prev => {
+          const nextTime = prev + dt;
+          if (nextTime >= duration && duration > 0) {
+            setIsPlaying(false);
+            if (videoRef?.current) videoRef.current.pause();
+            return duration;
+          }
+          return nextTime;
+        });
+
+        animId = requestAnimationFrame(loop);
+      };
+
+      animId = requestAnimationFrame(loop);
+      return () => cancelAnimationFrame(animId);
+    }, [isPlaying, duration]);
+
+    // Sync video element's source and playback position with current project time
+    useEffect(() => {
+      if (!videoRef?.current || !activeClip) return;
+
+      // Change source if different video
+      if (activeClip.videoUrl && !videoRef.current.src.endsWith(activeClip.videoUrl)) {
+        videoRef.current.src = activeClip.videoUrl;
+      }
+
+      // Set playback rate
+      videoRef.current.playbackRate = activeClip.speed || 1.0;
+
+      // Calculate source time for this active clip
+      const s = activeClip.timelineStart !== undefined ? activeClip.timelineStart : activeClip.start;
+      const dur = (activeClip.end - activeClip.start) / (activeClip.speed || 1.0);
+      const inRange = currentTime >= s && currentTime <= (s + dur);
+
+      // Imperatively enforce mute/volume (React's muted prop only sets defaultMuted)
+      // When clip has embedded audio, per-clip fadeIn/fadeOut controls its audio volume.
+      const clipMuted = muteOriginal || activeClipTrack?.muted === true || activeClip?.muted === true || activeClip?.audioExtracted === true;
+      const vFadeIn = activeClip?.fadeIn || 0;
+      const vFadeOut = activeClip?.fadeOut || 0;
+      const elapsedClip = Math.max(0, currentTime - s);
+      const remainingClip = Math.max(0, dur - elapsedClip);
+      let vFadeFactor = 1.0;
+      if (!clipMuted) {
+        if (vFadeIn > 0 && elapsedClip < vFadeIn) {
+          vFadeFactor *= Math.max(0, elapsedClip / vFadeIn);
+        }
+        if (vFadeOut > 0 && remainingClip < vFadeOut) {
+          vFadeFactor *= Math.max(0, remainingClip / vFadeOut);
+        }
+      }
+      const rawClipVol = activeClip?.volume !== undefined ? activeClip.volume : 1.0;
+      const baseClipVol = evaluateKeyframes(activeClip?.keyframes?.volume, elapsedClip, rawClipVol);
+      videoRef.current.muted = clipMuted;
+      videoRef.current.volume = clipMuted
+        ? 0
+        : Math.min(1, Math.max(0, baseClipVol * vFadeFactor));
+
+      const isNewClip = prevClipIdRef.current !== activeClip.id;
+      prevClipIdRef.current = activeClip.id;
+
+      if (inRange) {
+        const targetSourceTime = activeClip.start + (currentTime - s) * (activeClip.speed || 1.0);
+        const drift = Math.abs(videoRef.current.currentTime - targetSourceTime);
+
+        // Keep in sync (instant snap on clip transition, when paused, or if audio/video drifts > 0.25s)
+        if (isNewClip || !isPlaying || drift > 0.25) {
+          videoRef.current.currentTime = targetSourceTime;
+        }
+
+        if (isPlaying && videoRef.current.paused) {
+          videoRef.current.play().catch(() => { });
+        }
+      } else {
+        // In gap between clips
+        if (isPlaying && !videoRef.current.paused) {
+          videoRef.current.pause();
+        }
+      }
+    }, [currentTime, isPlaying, activeClip?.id, activeClip?.videoUrl, activeClip?.muted, activeClip?.audioExtracted, activeClip?.volume, activeClip?.fadeIn, activeClip?.fadeOut, muteOriginal]);
+
+    const effectiveAudioList = audioClips.length > 0
+      ? audioClips
+      : (audioTrack?.url ? [{
         id: 'legacy_audio_track',
         audioTrackId: audioTracks[0]?.id || 'atrack_1',
         url: audioTrack.url,
@@ -488,859 +487,857 @@ export default function Player({
         muted: false
       }] : []);
 
-  const togglePlay = (e) => {
-    if (e) e.stopPropagation();
+    const togglePlay = (e) => {
+      if (e) e.stopPropagation();
 
-    if (isPlaying) {
-      setIsPlaying(false);
-      videoRef?.current?.pause();
-      document.querySelectorAll('audio[data-track-audio="true"]').forEach(el => {
-        try { el.pause(); } catch {}
-      });
-    } else {
-      if (duration <= 0 && clips.length === 0 && audioClips.length === 0) {
-        return;
-      }
-      if (currentTime >= duration - 0.1 && duration > 0) {
-        setCurrentTime(0);
-      }
-      setIsPlaying(true);
-      videoRef?.current?.play().catch(() => {});
-      document.querySelectorAll('audio[data-track-audio="true"]').forEach(el => {
-        if (el.src) {
-          try { el.play().catch(() => {}); } catch {}
+      if (isPlaying) {
+        setIsPlaying(false);
+        videoRef?.current?.pause();
+        document.querySelectorAll('audio[data-track-audio="true"]').forEach(el => {
+          try { el.pause(); } catch { }
+        });
+      } else {
+        if (duration <= 0 && clips.length === 0 && audioClips.length === 0) {
+          return;
         }
-      });
+        if (currentTime >= duration - 0.1 && duration > 0) {
+          setCurrentTime(0);
+        }
+        setIsPlaying(true);
+        videoRef?.current?.play().catch(() => { });
+        document.querySelectorAll('audio[data-track-audio="true"]').forEach(el => {
+          if (el.src) {
+            try { el.play().catch(() => { }); } catch { }
+          }
+        });
+      }
+    };
+
+    const skipTime = (delta) => {
+      const newT = Math.max(0, Math.min(duration, currentTime + delta));
+      setCurrentTime(newT);
+    };
+
+    const formatTime = (secs) => {
+      if (isNaN(secs) || secs < 0) return '00:00.0';
+      const m = Math.floor(secs / 60);
+      const s = Math.floor(secs % 60);
+      const ms = Math.floor((secs % 1) * 10);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${ms}`;
+    };
+
+    const toggleFullscreen = () => {
+      if (!containerRef.current) return;
+      if (!document.fullscreenElement) {
+        containerRef.current.requestFullscreen().catch(() => { });
+      } else {
+        document.exitFullscreen().catch(() => { });
+      }
+    };
+
+    useEffect(() => {
+      const handleKeyDown = (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          togglePlay();
+        } else if (e.code === 'ArrowLeft') {
+          e.preventDefault();
+          skipTime(-2);
+        } else if (e.code === 'ArrowRight') {
+          e.preventDefault();
+          skipTime(2);
+        }
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isPlaying, clips, audioClips, duration, currentTime]);
+
+    const activeClipLocalTime = activeClip
+      ? Math.max(0, currentTime - (activeClip.timelineStart !== undefined ? activeClip.timelineStart : (activeClip.start || 0)))
+      : 0;
+    const scaleRatio = evaluateKeyframes(activeClip?.keyframes?.scale, activeClipLocalTime, activeClip?.scale || 100) / 100;
+    const transX = evaluateKeyframes(activeClip?.keyframes?.posX, activeClipLocalTime, activeClip?.posX || 0);
+    const transY = evaluateKeyframes(activeClip?.keyframes?.posY, activeClipLocalTime, activeClip?.posY || 0);
+
+    // Interactive drag & resize handlers directly on the Player canvas
+    const handleStageClipPointerDown = (e, targetClip) => {
+      if (e.button !== 0 || !targetClip) return;
+      e.stopPropagation();
+
+      setSelectedClipId(targetClip.id);
+      const stageEl = videoStageRef.current;
+      if (!stageEl) return;
+      const rect = stageEl.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origPosX = targetClip.posX || 0;
+      const origPosY = targetClip.posY || 0;
+      let moved = false;
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) < 4) return;
+        moved = true;
+        const newPosX = Math.max(-150, Math.min(150, Math.round(origPosX + (dx / rect.width) * 100)));
+        const newPosY = Math.max(-150, Math.min(150, Math.round(origPosY + (dy / rect.height) * 100)));
+        setClips(prev => prev.map(c => c.id === targetClip.id ? { ...c, posX: newPosX, posY: newPosY } : c));
+        setTransformHud(`Posição X: ${newPosX}% | Y: ${newPosY}%`);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        setTransformHud(null);
+        if (!moved) {
+          togglePlay();
+        }
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+
+    const handleStageClipResizeStart = (e, targetClip, corner) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (!targetClip) return;
+      setSelectedClipId(targetClip.id);
+
+      const stageEl = videoStageRef.current;
+      if (!stageEl) return;
+      const rect = stageEl.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origScale = targetClip.scale || 100;
+      const dirX = corner.includes('e') ? 1 : corner.includes('w') ? -1 : 0;
+      const dirY = corner.includes('s') ? 1 : corner.includes('n') ? -1 : 0;
+
+      const onMove = (ev) => {
+        const dx = (ev.clientX - startX) * dirX;
+        const dy = (ev.clientY - startY) * dirY;
+        const factor = (dirX !== 0 && dirY !== 0) ? 100 : 140;
+        const deltaPct = ((dx / rect.width) + (dy / rect.height)) * factor;
+        const newScale = Math.max(15, Math.min(800, Math.round(origScale + deltaPct)));
+        setClips(prev => prev.map(c => c.id === targetClip.id ? { ...c, scale: newScale } : c));
+        setTransformHud(`Escala: ${newScale}%`);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        setTransformHud(null);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+
+    // Interactive drag & 6-point resize handlers for Subtitle/Text directly in Player
+    const handleSubtitlePointerDown = (e, targetSub) => {
+      if (e.button !== 0 || !targetSub) return;
+      e.stopPropagation();
+      setSelectedSubtitleId(targetSub.id);
+      setSelectedClipId(null);
+
+      const stageEl = videoStageRef.current;
+      if (!stageEl) return;
+      const rect = stageEl.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origX = targetSub.posX ?? subtitleStyle.posX ?? 0;
+      const origY = targetSub.posY ?? subtitleStyle.posY ?? 82;
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const newX = Math.max(-45, Math.min(45, Math.round(origX + (dx / rect.width) * 100)));
+        const newY = Math.max(5, Math.min(95, Math.round(origY + (dy / rect.height) * 100)));
+        setSubtitleStyle(prev => ({ ...prev, posX: newX, posY: newY }));
+        setSubtitles(prev => prev.map(s => s.id === targetSub.id ? { ...s, posX: newX, posY: newY } : s));
+        setTransformHud(`Texto X: ${newX}% | Y: ${newY}%`);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        setTransformHud(null);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+
+    const handleSubtitleResizeStart = (e, targetSub, corner) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (!targetSub) return;
+      setSelectedSubtitleId(targetSub.id);
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origFontSize = subtitleStyle.fontSize || 24;
+      const dirX = corner.includes('e') ? 1 : corner.includes('w') ? -1 : 0;
+      const dirY = corner.includes('s') ? 1 : corner.includes('n') ? -1 : 0;
+
+      const onMove = (ev) => {
+        const dx = (ev.clientX - startX) * dirX;
+        const dy = (ev.clientY - startY) * dirY;
+        const delta = (dx + dy) * 0.25;
+        const newSize = Math.max(12, Math.min(96, Math.round(origFontSize + delta)));
+        setSubtitleStyle(prev => ({ ...prev, fontSize: newSize }));
+        setTransformHud(`Fonte: ${newSize}px`);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        setTransformHud(null);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+
+    // Aspect box style with aspect-ratio CSS property
+    let aspectStyle = { aspectRatio: '16/9' };
+    if (effectiveAspect === '9:16') {
+      aspectStyle = { aspectRatio: '9/16' };
+    } else if (effectiveAspect === '1:1') {
+      aspectStyle = { aspectRatio: '1/1' };
+    } else if (effectiveAspect === '4:5') {
+      aspectStyle = { aspectRatio: '4/5' };
     }
-  };
 
-  const skipTime = (delta) => {
-    const newT = Math.max(0, Math.min(duration, currentTime + delta));
-    setCurrentTime(newT);
-  };
+    // Logo position calculation
+    let logoPosClass = 'top-4 right-4';
+    if (logoOverlay?.position === 'top-left') logoPosClass = 'top-4 left-4';
+    else if (logoOverlay?.position === 'bottom-right') logoPosClass = 'bottom-6 right-4';
+    else if (logoOverlay?.position === 'bottom-left') logoPosClass = 'bottom-6 left-4';
+    else if (logoOverlay?.position === 'center') logoPosClass = 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2';
 
-  const formatTime = (secs) => {
-    if (isNaN(secs) || secs < 0) return '00:00.0';
-    const m = Math.floor(secs / 60);
-    const s = Math.floor(secs % 60);
-    const ms = Math.floor((secs % 1) * 10);
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${ms}`;
-  };
+    const aspectOptions = [
+      { id: 'auto', label: `Original (${isVideoVertical ? '9:16 Retrato' : '16:9'})` },
+      { id: '9:16', label: '9:16 (Reels / TikTok / Shorts / Status)' },
+      { id: '16:9', label: '16:9 (YouTube / TV / Horizontal)' },
+      { id: '1:1', label: '1:1 (Instagram Quadrado)' },
+      { id: '4:5', label: '4:5 (Instagram Feed Retrato)' }
+    ];
 
-  const toggleFullscreen = () => {
-    if (!containerRef.current) return;
-    if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().catch(() => {});
-    } else {
-      document.exitFullscreen().catch(() => {});
-    }
-  };
+    // Active track for current active clip
+    const activeClipTrack = tracks.find(t => t.id === (activeClip?.trackId || 'track_1')) || tracks[0];
+    const isCurrentTrackVisible = activeClipTrack?.visible !== false;
+    const isCurrentTrackMuted = muteOriginal || activeClipTrack?.muted === true || (activeClip?.muted === true && !activeClip?.audioExtracted);
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-      if (e.code === 'Space') {
-        e.preventDefault();
-        togglePlay();
-      } else if (e.code === 'ArrowLeft') {
-        e.preventDefault();
-        skipTime(-2);
-      } else if (e.code === 'ArrowRight') {
-        e.preventDefault();
-        skipTime(2);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPlaying, clips, audioClips, duration, currentTime]);
+    const activeEnhancement = activeClip?.enhancement || enhancement || 'none';
+    const isCasActive = activeEnhancement === 'cas_rtx' || activeEnhancement === 'sharpen';
+    const isTurboActive = activeEnhancement === 'whatsapp_turbo';
+    const isSuperActive = activeEnhancement === 'super_1080p';
 
-  const activeClipLocalTime = activeClip
-    ? Math.max(0, currentTime - (activeClip.timelineStart !== undefined ? activeClip.timelineStart : (activeClip.start || 0)))
-    : 0;
-  const scaleRatio = evaluateKeyframes(activeClip?.keyframes?.scale, activeClipLocalTime, activeClip?.scale || 100) / 100;
-  const transX = evaluateKeyframes(activeClip?.keyframes?.posX, activeClipLocalTime, activeClip?.posX || 0);
-  const transY = evaluateKeyframes(activeClip?.keyframes?.posY, activeClipLocalTime, activeClip?.posY || 0);
+    // Live Transition Preview Calculation (runs smoothly during playback & scrubbing)
+    let trOpacity = 1;
+    let trTranslateX = 0;
+    let trTranslateY = 0;
+    let trScale = 1;
+    let trClipPath = undefined;
+    let trFlashColor = null;
+    let trFlashOpacity = 0;
+    let trBlur = 0;
+    let trIsActive = false;
 
-  // Interactive drag & resize handlers directly on the Player canvas
-  const handleStageClipPointerDown = (e, targetClip) => {
-    if (e.button !== 0 || !targetClip) return;
-    e.stopPropagation();
+    if (activeClip && clips.length > 1) {
+      const orderedClips = [...clips]
+        .filter(c => c.end > c.start)
+        .sort((a, b) => (a.timelineStart ?? a.start ?? 0) - (b.timelineStart ?? b.start ?? 0));
+      const idxInOrdered = orderedClips.findIndex(c => c.id === activeClip.id);
+      if (idxInOrdered >= 0) {
+        const aStart = activeClip.timelineStart !== undefined ? activeClip.timelineStart : activeClip.start;
+        const aDur = (activeClip.end - activeClip.start) / (activeClip.speed || 1.0);
+        const aEnd = aStart + aDur;
+        const prevC = idxInOrdered > 0 ? orderedClips[idxInOrdered - 1] : null;
+        const nextC = idxInOrdered < orderedClips.length - 1 ? orderedClips[idxInOrdered + 1] : null;
 
-    setSelectedClipId(targetClip.id);
-    const stageEl = videoStageRef.current;
-    if (!stageEl) return;
-    const rect = stageEl.getBoundingClientRect();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const origPosX = targetClip.posX || 0;
-    const origPosY = targetClip.posY || 0;
-    let moved = false;
+        let phase = null; // 'out' | 'in'
+        let trType = 'none';
+        let p = 0; // 0 -> 1
 
-    const onMove = (ev) => {
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
-      if (!moved && Math.hypot(dx, dy) < 4) return;
-      moved = true;
-      const newPosX = Math.max(-150, Math.min(150, Math.round(origPosX + (dx / rect.width) * 100)));
-      const newPosY = Math.max(-150, Math.min(150, Math.round(origPosY + (dy / rect.height) * 100)));
-      setClips(prev => prev.map(c => c.id === targetClip.id ? { ...c, posX: newPosX, posY: newPosY } : c));
-      setTransformHud(`Posição X: ${newPosX}% | Y: ${newPosY}%`);
-    };
-
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      setTransformHud(null);
-      if (!moved) {
-        togglePlay();
-      }
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  const handleStageClipResizeStart = (e, targetClip, corner) => {
-    e.stopPropagation();
-    e.preventDefault();
-    if (!targetClip) return;
-    setSelectedClipId(targetClip.id);
-
-    const stageEl = videoStageRef.current;
-    if (!stageEl) return;
-    const rect = stageEl.getBoundingClientRect();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const origScale = targetClip.scale || 100;
-    const dirX = corner.includes('e') ? 1 : corner.includes('w') ? -1 : 0;
-    const dirY = corner.includes('s') ? 1 : corner.includes('n') ? -1 : 0;
-
-    const onMove = (ev) => {
-      const dx = (ev.clientX - startX) * dirX;
-      const dy = (ev.clientY - startY) * dirY;
-      const factor = (dirX !== 0 && dirY !== 0) ? 100 : 140;
-      const deltaPct = ((dx / rect.width) + (dy / rect.height)) * factor;
-      const newScale = Math.max(15, Math.min(800, Math.round(origScale + deltaPct)));
-      setClips(prev => prev.map(c => c.id === targetClip.id ? { ...c, scale: newScale } : c));
-      setTransformHud(`Escala: ${newScale}%`);
-    };
-
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      setTransformHud(null);
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  // Interactive drag & 6-point resize handlers for Subtitle/Text directly in Player
-  const handleSubtitlePointerDown = (e, targetSub) => {
-    if (e.button !== 0 || !targetSub) return;
-    e.stopPropagation();
-    setSelectedSubtitleId(targetSub.id);
-    setSelectedClipId(null);
-
-    const stageEl = videoStageRef.current;
-    if (!stageEl) return;
-    const rect = stageEl.getBoundingClientRect();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const origX = targetSub.posX ?? subtitleStyle.posX ?? 0;
-    const origY = targetSub.posY ?? subtitleStyle.posY ?? 82;
-
-    const onMove = (ev) => {
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
-      const newX = Math.max(-45, Math.min(45, Math.round(origX + (dx / rect.width) * 100)));
-      const newY = Math.max(5, Math.min(95, Math.round(origY + (dy / rect.height) * 100)));
-      setSubtitleStyle(prev => ({ ...prev, posX: newX, posY: newY }));
-      setSubtitles(prev => prev.map(s => s.id === targetSub.id ? { ...s, posX: newX, posY: newY } : s));
-      setTransformHud(`Texto X: ${newX}% | Y: ${newY}%`);
-    };
-
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      setTransformHud(null);
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  const handleSubtitleResizeStart = (e, targetSub, corner) => {
-    e.stopPropagation();
-    e.preventDefault();
-    if (!targetSub) return;
-    setSelectedSubtitleId(targetSub.id);
-
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const origFontSize = subtitleStyle.fontSize || 24;
-    const dirX = corner.includes('e') ? 1 : corner.includes('w') ? -1 : 0;
-    const dirY = corner.includes('s') ? 1 : corner.includes('n') ? -1 : 0;
-
-    const onMove = (ev) => {
-      const dx = (ev.clientX - startX) * dirX;
-      const dy = (ev.clientY - startY) * dirY;
-      const delta = (dx + dy) * 0.25;
-      const newSize = Math.max(12, Math.min(96, Math.round(origFontSize + delta)));
-      setSubtitleStyle(prev => ({ ...prev, fontSize: newSize }));
-      setTransformHud(`Fonte: ${newSize}px`);
-    };
-
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      setTransformHud(null);
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  // Aspect box style with aspect-ratio CSS property
-  let aspectStyle = { aspectRatio: '16/9' };
-  if (effectiveAspect === '9:16') {
-    aspectStyle = { aspectRatio: '9/16' };
-  } else if (effectiveAspect === '1:1') {
-    aspectStyle = { aspectRatio: '1/1' };
-  } else if (effectiveAspect === '4:5') {
-    aspectStyle = { aspectRatio: '4/5' };
-  }
-
-  // Logo position calculation
-  let logoPosClass = 'top-4 right-4';
-  if (logoOverlay?.position === 'top-left') logoPosClass = 'top-4 left-4';
-  else if (logoOverlay?.position === 'bottom-right') logoPosClass = 'bottom-6 right-4';
-  else if (logoOverlay?.position === 'bottom-left') logoPosClass = 'bottom-6 left-4';
-  else if (logoOverlay?.position === 'center') logoPosClass = 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2';
-
-  const aspectOptions = [
-    { id: 'auto', label: `Original (${isVideoVertical ? '9:16 Retrato' : '16:9'})` },
-    { id: '9:16', label: '9:16 (Reels / TikTok / Shorts / Status)' },
-    { id: '16:9', label: '16:9 (YouTube / TV / Horizontal)' },
-    { id: '1:1', label: '1:1 (Instagram Quadrado)' },
-    { id: '4:5', label: '4:5 (Instagram Feed Retrato)' }
-  ];
-
-  // Active track for current active clip
-  const activeClipTrack = tracks.find(t => t.id === (activeClip?.trackId || 'track_1')) || tracks[0];
-  const isCurrentTrackVisible = activeClipTrack?.visible !== false;
-  const isCurrentTrackMuted = muteOriginal || activeClipTrack?.muted === true || (activeClip?.muted === true && !activeClip?.audioExtracted);
-
-  const activeEnhancement = activeClip?.enhancement || enhancement || 'none';
-  const isCasActive = activeEnhancement === 'cas_rtx' || activeEnhancement === 'sharpen';
-  const isTurboActive = activeEnhancement === 'whatsapp_turbo';
-  const isSuperActive = activeEnhancement === 'super_1080p';
-
-  // Live Transition Preview Calculation (runs smoothly during playback & scrubbing)
-  let trOpacity = 1;
-  let trTranslateX = 0;
-  let trTranslateY = 0;
-  let trScale = 1;
-  let trClipPath = undefined;
-  let trFlashColor = null;
-  let trFlashOpacity = 0;
-  let trBlur = 0;
-  let trIsActive = false;
-
-  if (activeClip && clips.length > 1) {
-    const orderedClips = [...clips]
-      .filter(c => c.end > c.start)
-      .sort((a, b) => (a.timelineStart ?? a.start ?? 0) - (b.timelineStart ?? b.start ?? 0));
-    const idxInOrdered = orderedClips.findIndex(c => c.id === activeClip.id);
-    if (idxInOrdered >= 0) {
-      const aStart = activeClip.timelineStart !== undefined ? activeClip.timelineStart : activeClip.start;
-      const aDur = (activeClip.end - activeClip.start) / (activeClip.speed || 1.0);
-      const aEnd = aStart + aDur;
-      const prevC = idxInOrdered > 0 ? orderedClips[idxInOrdered - 1] : null;
-      const nextC = idxInOrdered < orderedClips.length - 1 ? orderedClips[idxInOrdered + 1] : null;
-
-      let phase = null; // 'out' | 'in'
-      let trType = 'none';
-      let p = 0; // 0 -> 1
-
-      if (activeClip.transitionToNext && activeClip.transitionToNext !== 'none' && nextC) {
-        const nDur = (nextC.end - nextC.start) / (nextC.speed || 1.0);
-        const trDur = Math.min(Number(activeClip.transitionDuration) || 0.5, Math.max(0.2, Math.min(aDur, nDur) * 0.8));
-        const half = trDur / 2;
-        if (currentTime >= aEnd - half && currentTime <= aEnd + 0.05) {
-          phase = 'out';
-          trType = activeClip.transitionToNext;
-          p = Math.min(1, Math.max(0, (currentTime - (aEnd - half)) / half));
+        if (activeClip.transitionToNext && activeClip.transitionToNext !== 'none' && nextC) {
+          const nDur = (nextC.end - nextC.start) / (nextC.speed || 1.0);
+          const trDur = Math.min(Number(activeClip.transitionDuration) || 0.5, Math.max(0.2, Math.min(aDur, nDur) * 0.8));
+          const half = trDur / 2;
+          if (currentTime >= aEnd - half && currentTime <= aEnd + 0.05) {
+            phase = 'out';
+            trType = activeClip.transitionToNext;
+            p = Math.min(1, Math.max(0, (currentTime - (aEnd - half)) / half));
+          }
         }
-      }
 
-      if (!phase && prevC && prevC.transitionToNext && prevC.transitionToNext !== 'none') {
-        const pDur = (prevC.end - prevC.start) / (prevC.speed || 1.0);
-        const trDur = Math.min(Number(prevC.transitionDuration) || 0.5, Math.max(0.2, Math.min(pDur, aDur) * 0.8));
-        const half = trDur / 2;
-        if (currentTime >= aStart && currentTime <= aStart + half) {
-          phase = 'in';
-          trType = prevC.transitionToNext;
-          p = Math.min(1, Math.max(0, (currentTime - aStart) / half));
+        if (!phase && prevC && prevC.transitionToNext && prevC.transitionToNext !== 'none') {
+          const pDur = (prevC.end - prevC.start) / (prevC.speed || 1.0);
+          const trDur = Math.min(Number(prevC.transitionDuration) || 0.5, Math.max(0.2, Math.min(pDur, aDur) * 0.8));
+          const half = trDur / 2;
+          if (currentTime >= aStart && currentTime <= aStart + half) {
+            phase = 'in';
+            trType = prevC.transitionToNext;
+            p = Math.min(1, Math.max(0, (currentTime - aStart) / half));
+          }
         }
-      }
 
-      if (phase && trType !== 'none') {
-        trIsActive = true;
-        const amtOut = p;         // 0 -> 1
-        const amtIn = 1 - p;      // 1 -> 0
-        const amt = phase === 'out' ? amtOut : amtIn;
+        if (phase && trType !== 'none') {
+          trIsActive = true;
+          const amtOut = p;         // 0 -> 1
+          const amtIn = 1 - p;      // 1 -> 0
+          const amt = phase === 'out' ? amtOut : amtIn;
 
-        if (trType === 'fade' || trType === 'dissolve') {
-          trOpacity = 1 - amt;
-        } else if (trType === 'fadeblack') {
-          trFlashColor = '#000000';
-          trFlashOpacity = amt;
-        } else if (trType === 'fadewhite') {
-          trFlashColor = '#ffffff';
-          trFlashOpacity = amt;
-        } else if (trType === 'slideleft' || trType === 'smoothleft') {
-          trTranslateX = phase === 'out' ? -amtOut * 100 : amtIn * 100;
-          if (trType === 'smoothleft') trOpacity = 1 - amt * 0.6;
-        } else if (trType === 'slideright' || trType === 'smoothright') {
-          trTranslateX = phase === 'out' ? amtOut * 100 : -amtIn * 100;
-          if (trType === 'smoothright') trOpacity = 1 - amt * 0.6;
-        } else if (trType === 'slideup') {
-          trTranslateY = phase === 'out' ? -amtOut * 100 : amtIn * 100;
-        } else if (trType === 'slidedown') {
-          trTranslateY = phase === 'out' ? amtOut * 100 : -amtIn * 100;
-        } else if (trType === 'wipeleft') {
-          trClipPath = phase === 'out' ? `inset(0 ${amtOut * 100}% 0 0)` : `inset(0 0 0 ${amtIn * 100}%)`;
-        } else if (trType === 'wiperight') {
-          trClipPath = phase === 'out' ? `inset(0 0 0 ${amtOut * 100}%)` : `inset(0 ${amtIn * 100}% 0 0)`;
-        } else if (trType === 'wipeup') {
-          trClipPath = phase === 'out' ? `inset(0 0 ${amtOut * 100}% 0)` : `inset(${amtIn * 100}% 0 0 0)`;
-        } else if (trType === 'wipedown') {
-          trClipPath = phase === 'out' ? `inset(${amtOut * 100}% 0 0 0)` : `inset(0 0 ${amtIn * 100}% 0)`;
-        } else if (trType === 'horzopen') {
-          const pct = amt * 50;
-          trClipPath = `inset(0 ${pct}% 0 ${pct}%)`;
-        } else if (trType === 'vertopen') {
-          const pct = amt * 50;
-          trClipPath = `inset(${pct}% 0 ${pct}% 0)`;
-        } else if (trType === 'circleopen' || trType === 'circleclose' || trType === 'radial') {
-          const radius = (1 - amt) * 75;
-          trClipPath = `circle(${radius}% at 50% 50%)`;
-        } else if (trType === 'zoomin') {
-          trScale = phase === 'out' ? 1 + amtOut * 0.45 : 1 + amtIn * 0.45;
-          trOpacity = 1 - amt * 0.7;
-        } else if (trType === 'pixelize') {
-          trBlur = amt * 8;
-          trOpacity = 1 - amt * 0.5;
-        } else if (trType === 'diagtl') {
-          const diag = (1 - amt) * 200;
-          trClipPath = `polygon(0 0, ${diag}% 0, 0 ${diag}%)`;
+          if (trType === 'fade' || trType === 'dissolve') {
+            trOpacity = 1 - amt;
+          } else if (trType === 'fadeblack') {
+            trFlashColor = '#000000';
+            trFlashOpacity = amt;
+          } else if (trType === 'fadewhite') {
+            trFlashColor = '#ffffff';
+            trFlashOpacity = amt;
+          } else if (trType === 'slideleft' || trType === 'smoothleft') {
+            trTranslateX = phase === 'out' ? -amtOut * 100 : amtIn * 100;
+            if (trType === 'smoothleft') trOpacity = 1 - amt * 0.6;
+          } else if (trType === 'slideright' || trType === 'smoothright') {
+            trTranslateX = phase === 'out' ? amtOut * 100 : -amtIn * 100;
+            if (trType === 'smoothright') trOpacity = 1 - amt * 0.6;
+          } else if (trType === 'slideup') {
+            trTranslateY = phase === 'out' ? -amtOut * 100 : amtIn * 100;
+          } else if (trType === 'slidedown') {
+            trTranslateY = phase === 'out' ? amtOut * 100 : -amtIn * 100;
+          } else if (trType === 'wipeleft') {
+            trClipPath = phase === 'out' ? `inset(0 ${amtOut * 100}% 0 0)` : `inset(0 0 0 ${amtIn * 100}%)`;
+          } else if (trType === 'wiperight') {
+            trClipPath = phase === 'out' ? `inset(0 0 0 ${amtOut * 100}%)` : `inset(0 ${amtIn * 100}% 0 0)`;
+          } else if (trType === 'wipeup') {
+            trClipPath = phase === 'out' ? `inset(0 0 ${amtOut * 100}% 0)` : `inset(${amtIn * 100}% 0 0 0)`;
+          } else if (trType === 'wipedown') {
+            trClipPath = phase === 'out' ? `inset(${amtOut * 100}% 0 0 0)` : `inset(0 0 ${amtIn * 100}% 0)`;
+          } else if (trType === 'horzopen') {
+            const pct = amt * 50;
+            trClipPath = `inset(0 ${pct}% 0 ${pct}%)`;
+          } else if (trType === 'vertopen') {
+            const pct = amt * 50;
+            trClipPath = `inset(${pct}% 0 ${pct}% 0)`;
+          } else if (trType === 'circleopen' || trType === 'circleclose' || trType === 'radial') {
+            const radius = (1 - amt) * 75;
+            trClipPath = `circle(${radius}% at 50% 50%)`;
+          } else if (trType === 'zoomin') {
+            trScale = phase === 'out' ? 1 + amtOut * 0.45 : 1 + amtIn * 0.45;
+            trOpacity = 1 - amt * 0.7;
+          } else if (trType === 'pixelize') {
+            trBlur = amt * 8;
+            trOpacity = 1 - amt * 0.5;
+          } else if (trType === 'diagtl') {
+            const diag = (1 - amt) * 200;
+            trClipPath = `polygon(0 0, ${diag}% 0, 0 ${diag}%)`;
+          }
         }
       }
     }
-  }
 
-  return (
-    <div
-      ref={containerRef}
-      className="relative flex-1 flex flex-col bg-[#090b10] overflow-hidden p-3 select-none"
-    >
-      {/* Hidden Independent Audio Track Player */}
-      {(audioTracks.length > 0 ? audioTracks : [{ id: 'atrack_1', name: 'Áudio 1', muted: false }]).map((tr, idx) => (
-        <AudioTrackChannel
-          key={tr.id}
-          track={tr}
-          clips={effectiveAudioList.filter(ac => (ac.audioTrackId || (audioTracks[0]?.id || 'atrack_1')) === tr.id || (idx === 0 && !ac.audioTrackId))}
-          currentTime={currentTime}
-          isPlaying={isPlaying}
-          audioVolume={audioVolume}
-        />
-      ))}
+    return (
+      <div
+        ref={containerRef}
+        className="relative flex-1 flex flex-col bg-[#090b10] overflow-hidden p-3 select-none"
+      >
+        {/* Hidden Independent Audio Track Player */}
+        {(audioTracks.length > 0 ? audioTracks : [{ id: 'atrack_1', name: 'Áudio 1', muted: false }]).map((tr, idx) => (
+          <AudioTrackChannel
+            key={tr.id}
+            track={tr}
+            clips={effectiveAudioList.filter(ac => (ac.audioTrackId || (audioTracks[0]?.id || 'atrack_1')) === tr.id || (idx === 0 && !ac.audioTrackId))}
+            currentTime={currentTime}
+            isPlaying={isPlaying}
+            audioVolume={audioVolume}
+          />
+        ))}
 
-      {/* Real-time Hardware Video Sharpening Convolution Filters */}
-      <svg className="absolute w-0 h-0 pointer-events-none opacity-0" aria-hidden="true">
-        <defs>
-          {/* CAS (Contrast Adaptive Sharpening) 3x3 High-Pass Kernel */}
-          <filter id="video-cas-sharp">
-            <feConvolveMatrix
-              order="3"
-              preserveAlpha="true"
-              kernelMatrix="0 -0.85 0  -0.85 4.4 -0.85  0 -0.85 0"
-            />
-          </filter>
-          {/* Turbo 3x3 Smoothing + Sharpening Kernel */}
-          <filter id="video-turbo-sharp">
-            <feConvolveMatrix
-              order="3"
-              preserveAlpha="true"
-              kernelMatrix="-0.15 -0.65 -0.15  -0.65 4.2 -0.65  -0.15 -0.65 -0.15"
-            />
-          </filter>
-        </defs>
-      </svg>
-      {/* Top Player Bar: Aspect Ratio Selector, Track status, Fullscreen */}
-      <div className="w-full flex items-center justify-between pb-2 px-1 text-xs shrink-0 z-30">
-        <div className="flex items-center gap-2">
-          {/* Aspect Ratio (Proporção) Dropdown Button */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setAspectMenuOpen(!aspectMenuOpen);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#151928] hover:bg-[#1e2338] text-slate-200 text-xs font-bold border border-indigo-500/30 hover:border-indigo-400 shadow transition cursor-pointer"
-              title="Clique para alternar a proporção da tela (9:16, 16:9, etc.)"
-            >
-              <Monitor className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Proporção: <strong className="text-cyan-300">{effectiveAspect}</strong></span>
-              <ChevronDown className="w-3 h-3 text-slate-400" />
-            </button>
+        {/* Real-time Hardware Video Sharpening Convolution Filters */}
+        <svg className="absolute w-0 h-0 pointer-events-none opacity-0" aria-hidden="true">
+          <defs>
+            {/* CAS (Contrast Adaptive Sharpening) 3x3 High-Pass Kernel */}
+            <filter id="video-cas-sharp">
+              <feConvolveMatrix
+                order="3"
+                preserveAlpha="true"
+                kernelMatrix="0 -0.85 0  -0.85 4.4 -0.85  0 -0.85 0"
+              />
+            </filter>
+            {/* Turbo 3x3 Smoothing + Sharpening Kernel */}
+            <filter id="video-turbo-sharp">
+              <feConvolveMatrix
+                order="3"
+                preserveAlpha="true"
+                kernelMatrix="-0.15 -0.65 -0.15  -0.65 4.2 -0.65  -0.15 -0.65 -0.15"
+              />
+            </filter>
+          </defs>
+        </svg>
+        {/* Top Player Bar: Aspect Ratio Selector, Track status, Fullscreen */}
+        <div className="w-full flex items-center justify-between pb-2 px-1 text-xs shrink-0 z-30">
+          <div className="flex items-center gap-2">
+            {/* Aspect Ratio (Proporção) Dropdown Button */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAspectMenuOpen(!aspectMenuOpen);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#151928] hover:bg-[#1e2338] text-slate-200 text-xs font-bold border border-indigo-500/30 hover:border-indigo-400 shadow transition cursor-pointer"
+                title="Clique para alternar a proporção da tela (9:16, 16:9, etc.)"
+              >
+                <Monitor className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Proporção: <strong className="text-cyan-300">{effectiveAspect}</strong></span>
+                <ChevronDown className="w-3 h-3 text-slate-400" />
+              </button>
 
-            {/* Dropdown Menu Modal with Backdrop */}
-            {aspectMenuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-40 bg-black/20"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setAspectMenuOpen(false);
-                  }}
-                />
-                <div
-                  className="absolute top-10 left-0 w-64 bg-[#141726] border border-slate-700 rounded-xl shadow-2xl p-1.5 z-50 text-xs flex flex-col gap-1"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="px-2.5 py-1 text-[10px] text-slate-400 font-bold uppercase tracking-wider border-b border-slate-800">
-                    Escolher Proporção do Vídeo
+              {/* Dropdown Menu Modal with Backdrop */}
+              {aspectMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40 bg-black/20"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAspectMenuOpen(false);
+                    }}
+                  />
+                  <div
+                    className="absolute top-10 left-0 w-64 bg-[#141726] border border-slate-700 rounded-xl shadow-2xl p-1.5 z-50 text-xs flex flex-col gap-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="px-2.5 py-1 text-[10px] text-slate-400 font-bold uppercase tracking-wider border-b border-slate-800">
+                      Escolher Proporção do Vídeo
+                    </div>
+                    {aspectOptions.map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          setTargetAspect(opt.id);
+                          setAspectMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-2.5 py-2 rounded-lg transition flex items-center justify-between cursor-pointer ${targetAspect === opt.id
+                            ? 'bg-indigo-600 text-white font-bold shadow'
+                            : 'text-slate-300 hover:bg-slate-800'
+                          }`}
+                      >
+                        <span>{opt.label}</span>
+                        {targetAspect === opt.id && <Check className="w-4 h-4 text-white" />}
+                      </button>
+                    ))}
                   </div>
-                  {aspectOptions.map(opt => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        setTargetAspect(opt.id);
-                        setAspectMenuOpen(false);
-                      }}
-                      className={`w-full text-left px-2.5 py-2 rounded-lg transition flex items-center justify-between cursor-pointer ${
-                        targetAspect === opt.id
-                          ? 'bg-indigo-600 text-white font-bold shadow'
-                          : 'text-slate-300 hover:bg-slate-800'
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                      {targetAspect === opt.id && <Check className="w-4 h-4 text-white" />}
-                    </button>
-                  ))}
-                </div>
-              </>
+                </>
+              )}
+            </div>
+
+            {/* Active Track Badge */}
+            {activeClipTrack && (
+              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-[11px] text-slate-300">
+                <Layers className="w-3.5 h-3.5 text-indigo-400" />
+                <span>{activeClipTrack.name || 'Faixa 1'}</span>
+                {!isCurrentTrackVisible && (
+                  <span className="text-rose-400 flex items-center gap-0.5 text-[10px] font-bold">
+                    <EyeOff className="w-3 h-3" /> (Oculta)
+                  </span>
+                )}
+                {isCurrentTrackMuted && (
+                  <span className="text-amber-400 flex items-center gap-0.5 text-[10px] font-bold">
+                    <VolumeX className="w-3 h-3" /> (Mudo)
+                  </span>
+                )}
+              </div>
             )}
           </div>
 
-          {/* Active Track Badge */}
-          {activeClipTrack && (
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-[11px] text-slate-300">
-              <Layers className="w-3.5 h-3.5 text-indigo-400" />
-              <span>{activeClipTrack.name || 'Faixa 1'}</span>
-              {!isCurrentTrackVisible && (
-                <span className="text-rose-400 flex items-center gap-0.5 text-[10px] font-bold">
-                  <EyeOff className="w-3 h-3" /> (Oculta)
-                </span>
-              )}
-              {isCurrentTrackMuted && (
-                <span className="text-amber-400 flex items-center gap-0.5 text-[10px] font-bold">
-                  <VolumeX className="w-3 h-3" /> (Mudo)
-                </span>
-              )}
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition cursor-pointer"
+              title="Tela cheia"
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition cursor-pointer"
-            title="Tela cheia"
+        {/* Center Viewport */}
+        <div className="flex-1 w-full min-h-0 flex items-center justify-center overflow-hidden relative">
+          <div
+            style={aspectStyle}
+            ref={videoStageRef}
+            className="max-h-full max-w-full h-auto w-auto relative flex items-center justify-center rounded-xl overflow-hidden border border-slate-800 shadow-2xl bg-black"
           >
-            <Maximize2 className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+            {/* Layer 1: Background Layer (Timeline Fundo clip OR legacy backgroundLayer) */}
+            {(activeBgClip?.videoUrl || backgroundLayer?.url) && (
+              <div className="absolute inset-0 w-full h-full z-0 overflow-hidden pointer-events-none">
+                {(activeBgClip ? activeBgClip.clipType === 'video' : backgroundLayer?.type === 'video') ? (
+                  <video
+                    src={activeBgClip?.videoUrl || backgroundLayer.url}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <img
+                    src={activeBgClip?.videoUrl || backgroundLayer.url}
+                    alt="Fundo"
+                    className="w-full h-full object-cover"
+                  />
+                )}
+              </div>
+            )}
 
-      {/* Center Viewport */}
-      <div className="flex-1 w-full min-h-0 flex items-center justify-center overflow-hidden relative">
-        <div
-          style={aspectStyle}
-          ref={videoStageRef}
-          className="max-h-full max-w-full h-auto w-auto relative flex items-center justify-center rounded-xl overflow-hidden border border-slate-800 shadow-2xl bg-black"
-        >
-          {/* Layer 1: Background Layer (Timeline Fundo clip OR legacy backgroundLayer) */}
-          {(activeBgClip?.videoUrl || backgroundLayer?.url) && (
-            <div className="absolute inset-0 w-full h-full z-0 overflow-hidden pointer-events-none">
-              {(activeBgClip ? activeBgClip.clipType === 'video' : backgroundLayer?.type === 'video') ? (
-                <video
-                  src={activeBgClip?.videoUrl || backgroundLayer.url}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <img
-                  src={activeBgClip?.videoUrl || backgroundLayer.url}
-                  alt="Fundo"
-                  className="w-full h-full object-cover"
-                />
-              )}
-            </div>
-          )}
+            {(clips.length > 0 && (activeClip?.videoUrl || videoUrl)) ? (
+              <>
+                {/* Auto Blurred Background from current clip when blurBg is enabled */}
+                {activeClip?.blurBg && activeVideoLayers.length > 0 && isCurrentTrackVisible && (
+                  <div className="absolute inset-0 overflow-hidden pointer-events-none z-5">
+                    {isImageClip(activeClip) ? (
+                      <img
+                        src={activeClip.videoUrl}
+                        alt=""
+                        className="w-full h-full object-cover scale-110 brightness-75"
+                        style={{ filter: `blur(${activeClip.blurAmount ?? 25}px)` }}
+                      />
+                    ) : (
+                      <video
+                        src={activeClip.videoUrl || videoUrl}
+                        muted
+                        loop
+                        autoPlay
+                        playsInline
+                        className="w-full h-full object-cover scale-110 brightness-75"
+                        style={{ filter: `blur(${activeClip.blurAmount ?? 25}px)` }}
+                      />
+                    )}
+                  </div>
+                )}
 
-          {(clips.length > 0 && (activeClip?.videoUrl || videoUrl)) ? (
-            <>
-              {/* Auto Blurred Background from current clip when blurBg is enabled */}
-              {activeClip?.blurBg && activeVideoLayers.length > 0 && isCurrentTrackVisible && (
-                <div className="absolute inset-0 overflow-hidden pointer-events-none z-5">
-                  {isImageClip(activeClip) ? (
+                {/* Image element when base activeClip is a photo */}
+                {isImageClip(activeClip) && activeVideoLayers.length > 0 && isCurrentTrackVisible && (
+                  <div
+                    onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
+                    style={{
+                      transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale})`,
+                      opacity: trOpacity,
+                      clipPath: trClipPath,
+                      transition: trIsActive ? 'none' : 'transform 0.05s ease-out',
+                      zIndex: 10
+                    }}
+                    className="absolute inset-0 flex items-center justify-center cursor-move select-none"
+                  >
                     <img
                       src={activeClip.videoUrl}
-                      alt=""
-                      className="w-full h-full object-cover scale-110 brightness-75"
-                      style={{ filter: `blur(${activeClip.blurAmount ?? 25}px)` }}
+                      alt={activeClip.videoName || 'Imagem'}
+                      style={{
+                        border: (activeClip.borderWidth || 0) > 0 ? `${activeClip.borderWidth}px solid ${activeClip.borderColor || '#FFFFFF'}` : undefined,
+                        boxShadow: activeClip.shadowEnabled ? '0 14px 36px rgba(0,0,0,0.65)' : undefined
+                      }}
+                      className="max-w-full max-h-full w-auto h-auto object-contain pointer-events-none"
                     />
-                  ) : (
-                    <video
-                      src={activeClip.videoUrl || videoUrl}
-                      muted
-                      loop
-                      autoPlay
-                      playsInline
-                      className="w-full h-full object-cover scale-110 brightness-75"
-                      style={{ filter: `blur(${activeClip.blurAmount ?? 25}px)` }}
-                    />
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
 
-              {/* Image element when base activeClip is a photo */}
-              {isImageClip(activeClip) && activeVideoLayers.length > 0 && isCurrentTrackVisible && (
-                <div
-                  onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
+                {/* Main Video element with per-clip transform, live transition preview and enhancement */}
+                <video
+                  ref={videoRef}
+                  src={!isImageClip(activeClip) ? (activeClip?.videoUrl || videoUrl) : undefined}
                   style={{
                     transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale})`,
-                    opacity: trOpacity,
+                    opacity: (() => {
+                      const isExtractedOrMuted = muteOriginal || activeClipTrack?.muted === true || activeClip?.muted === true || activeClip?.audioExtracted === true;
+                      if (!activeClip || !isExtractedOrMuted) return trOpacity;
+                      const cStart = activeClip.timelineStart !== undefined ? activeClip.timelineStart : activeClip.start;
+                      const cDur = Math.max(0.05, (activeClip.end - activeClip.start) / (activeClip.speed || 1.0));
+                      const cElapsed = Math.max(0, currentTime - cStart);
+                      const cRem = Math.max(0, cDur - cElapsed);
+                      let fadeOp = 1.0;
+                      if (activeClip.fadeIn > 0 && cElapsed < activeClip.fadeIn) {
+                        fadeOp *= Math.max(0, cElapsed / activeClip.fadeIn);
+                      }
+                      if (activeClip.fadeOut > 0 && cRem < activeClip.fadeOut) {
+                        fadeOp *= Math.max(0, cRem / activeClip.fadeOut);
+                      }
+                      return trOpacity * fadeOp;
+                    })(),
                     clipPath: trClipPath,
                     transition: trIsActive ? 'none' : 'transform 0.05s ease-out',
-                    zIndex: 10
+                    display: (isCurrentTrackVisible && activeVideoLayers.length > 0 && !isImageClip(activeClip)) ? 'block' : 'none',
+                    border: (activeClip?.borderWidth || 0) > 0 ? `${activeClip.borderWidth}px solid ${activeClip.borderColor || '#FFFFFF'}` : undefined,
+                    boxShadow: activeClip?.shadowEnabled ? '0 14px 36px rgba(0,0,0,0.65)' : undefined,
+                    imageRendering: (isCasActive || isTurboActive || isSuperActive) ? '-webkit-optimize-contrast' : undefined,
+                    filter: [
+                      isCasActive
+                        ? 'url(#video-cas-sharp) contrast(1.10) saturate(1.08)'
+                        : isTurboActive
+                          ? 'url(#video-turbo-sharp) contrast(1.08) saturate(1.10)'
+                          : isSuperActive
+                            ? 'contrast(1.06) saturate(1.06)'
+                            : '',
+                      trBlur > 0 ? `blur(${trBlur.toFixed(1)}px)` : ''
+                    ].filter(Boolean).join(' ') || undefined
                   }}
-                  className="absolute inset-0 flex items-center justify-center cursor-move select-none"
-                >
-                  <img
-                    src={activeClip.videoUrl}
-                    alt={activeClip.videoName || 'Imagem'}
+                  className="max-w-full max-h-full w-auto h-auto object-contain relative z-10 cursor-move"
+                  muted={isCurrentTrackMuted}
+                  playsInline
+                  onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
+                />
+
+                {/* Interactive Corner Resize Box for Selected Base Clip */}
+                {activeClip && selectedClipId === activeClip.id && isCurrentTrackVisible && (
+                  <div
                     style={{
-                      border: (activeClip.borderWidth || 0) > 0 ? `${activeClip.borderWidth}px solid ${activeClip.borderColor || '#FFFFFF'}` : undefined,
-                      boxShadow: activeClip.shadowEnabled ? '0 14px 36px rgba(0,0,0,0.65)' : undefined
+                      transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio})`,
+                      zIndex: 11
                     }}
-                    className="max-w-full max-h-full w-auto h-auto object-contain pointer-events-none"
+                    className="absolute inset-0 pointer-events-none ring-2 ring-cyan-400/90 shadow-[0_0_20px_rgba(34,211,238,0.25)]"
+                  >
+                    {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
+                      const posCls =
+                        corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
+                          corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                            corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
+                              corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                                corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
+                                  '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                      return (
+                        <div
+                          key={corner}
+                          onPointerDown={(e) => handleStageClipResizeStart(e, activeClip, corner)}
+                          className={`pointer-events-auto absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md`}
+                          title="Arraste para redimensionar"
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Upper-track Simultaneous Video Layers (PiP / Side-by-Side) */}
+                {overlayVideoLayers.map((ovClip, idx) => {
+                  const ovTrack = tracks.find(t => t.id === (ovClip.trackId || 'track_1'));
+                  return (
+                    <OverlayVideoLayer
+                      key={ovClip.id}
+                      clip={ovClip}
+                      currentTime={currentTime}
+                      isPlaying={isPlaying}
+                      muteOriginal={muteOriginal}
+                      trackMuted={ovTrack?.muted === true}
+                      zIndex={12 + idx}
+                      isSelected={selectedClipId === ovClip.id}
+                      onPointerDown={handleStageClipPointerDown}
+                      onResizeStart={handleStageClipResizeStart}
+                    />
+                  );
+                })}
+
+                {/* Live Transform HUD (Scale / Position) */}
+                {transformHud && (
+                  <div className="absolute top-3 right-3 z-40 px-2.5 py-1 rounded-md bg-slate-950/90 border border-cyan-500/60 text-cyan-300 font-mono text-[11px] font-bold shadow-lg pointer-events-none">
+                    {transformHud}
+                  </div>
+                )}
+
+                {/* Live Transition Flash / Fade Overlay */}
+                {trFlashColor && trFlashOpacity > 0.01 && (
+                  <div
+                    className="absolute inset-0 z-15 pointer-events-none"
+                    style={{ backgroundColor: trFlashColor, opacity: trFlashOpacity }}
                   />
-                </div>
-              )}
+                )}
 
-              {/* Main Video element with per-clip transform, live transition preview and enhancement */}
-              <video
-                ref={videoRef}
-                src={!isImageClip(activeClip) ? (activeClip?.videoUrl || videoUrl) : undefined}
-                style={{
-                  transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale})`,
-                  opacity: (() => {
-                    const isExtractedOrMuted = muteOriginal || activeClipTrack?.muted === true || activeClip?.muted === true || activeClip?.audioExtracted === true;
-                    if (!activeClip || !isExtractedOrMuted) return trOpacity;
-                    const cStart = activeClip.timelineStart !== undefined ? activeClip.timelineStart : activeClip.start;
-                    const cDur = Math.max(0.05, (activeClip.end - activeClip.start) / (activeClip.speed || 1.0));
-                    const cElapsed = Math.max(0, currentTime - cStart);
-                    const cRem = Math.max(0, cDur - cElapsed);
-                    let fadeOp = 1.0;
-                    if (activeClip.fadeIn > 0 && cElapsed < activeClip.fadeIn) {
-                      fadeOp *= Math.max(0, cElapsed / activeClip.fadeIn);
-                    }
-                    if (activeClip.fadeOut > 0 && cRem < activeClip.fadeOut) {
-                      fadeOp *= Math.max(0, cRem / activeClip.fadeOut);
-                    }
-                    return trOpacity * fadeOp;
-                  })(),
-                  clipPath: trClipPath,
-                  transition: trIsActive ? 'none' : 'transform 0.05s ease-out',
-                  display: (isCurrentTrackVisible && activeVideoLayers.length > 0 && !isImageClip(activeClip)) ? 'block' : 'none',
-                  border: (activeClip?.borderWidth || 0) > 0 ? `${activeClip.borderWidth}px solid ${activeClip.borderColor || '#FFFFFF'}` : undefined,
-                  boxShadow: activeClip?.shadowEnabled ? '0 14px 36px rgba(0,0,0,0.65)' : undefined,
-                  imageRendering: (isCasActive || isTurboActive || isSuperActive) ? '-webkit-optimize-contrast' : undefined,
-                  filter: [
-                    isCasActive
-                      ? 'url(#video-cas-sharp) contrast(1.10) saturate(1.08)'
-                      : isTurboActive
-                      ? 'url(#video-turbo-sharp) contrast(1.08) saturate(1.10)'
-                      : isSuperActive
-                      ? 'contrast(1.06) saturate(1.06)'
-                      : '',
-                    trBlur > 0 ? `blur(${trBlur.toFixed(1)}px)` : ''
-                  ].filter(Boolean).join(' ') || undefined
-                }}
-                className="max-w-full max-h-full w-auto h-auto object-contain relative z-10 cursor-move"
-                muted={isCurrentTrackMuted}
-                playsInline
-                onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
-              />
+                {/* If current track is hidden, show overlay placeholder */}
+                {!isCurrentTrackVisible && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-slate-400 z-10 pointer-events-none text-xs">
+                    <EyeOff className="w-6 h-6 mb-1 text-slate-500" />
+                    <span>Camada Oculta</span>
+                  </div>
+                )}
 
-              {/* Interactive Corner Resize Box for Selected Base Clip */}
-              {activeClip && selectedClipId === activeClip.id && isCurrentTrackVisible && (
-                <div
-                  style={{
-                    transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio})`,
-                    zIndex: 11
-                  }}
-                  className="absolute inset-0 pointer-events-none ring-2 ring-cyan-400/90 shadow-[0_0_20px_rgba(34,211,238,0.25)]"
-                >
-                  {['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
-                    const posCls =
-                      corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
-                      corner === 'n' ? '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                      corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
-                      corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
-                      corner === 's' ? '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize' :
-                      '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                {/* Logo / Image Overlay Live Preview (Timeline Logo clips OR legacy logoOverlay) */}
+                {activeLogoClips.length > 0 ? (
+                  activeLogoClips.map((lc) => {
+                    let lcPos = 'top-4 right-4';
+                    if (lc.position === 'top-left') lcPos = 'top-4 left-4';
+                    else if (lc.position === 'bottom-right') lcPos = 'bottom-6 right-4';
+                    else if (lc.position === 'bottom-left') lcPos = 'bottom-6 left-4';
+                    else if (lc.position === 'center') lcPos = 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2';
                     return (
                       <div
-                        key={corner}
-                        onPointerDown={(e) => handleStageClipResizeStart(e, activeClip, corner)}
-                        className={`pointer-events-auto absolute ${posCls} w-3.5 h-3.5 rounded-sm bg-cyan-400 border-2 border-slate-950 shadow-md`}
-                        title="Arraste para redimensionar"
-                      />
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Upper-track Simultaneous Video Layers (PiP / Side-by-Side) */}
-              {overlayVideoLayers.map((ovClip, idx) => {
-                const ovTrack = tracks.find(t => t.id === (ovClip.trackId || 'track_1'));
-                return (
-                  <OverlayVideoLayer
-                    key={ovClip.id}
-                    clip={ovClip}
-                    currentTime={currentTime}
-                    isPlaying={isPlaying}
-                    muteOriginal={muteOriginal}
-                    trackMuted={ovTrack?.muted === true}
-                    zIndex={12 + idx}
-                    isSelected={selectedClipId === ovClip.id}
-                    onPointerDown={handleStageClipPointerDown}
-                    onResizeStart={handleStageClipResizeStart}
-                  />
-                );
-              })}
-
-              {/* Live Transform HUD (Scale / Position) */}
-              {transformHud && (
-                <div className="absolute top-3 right-3 z-40 px-2.5 py-1 rounded-md bg-slate-950/90 border border-cyan-500/60 text-cyan-300 font-mono text-[11px] font-bold shadow-lg pointer-events-none">
-                  {transformHud}
-                </div>
-              )}
-
-              {/* Live Transition Flash / Fade Overlay */}
-              {trFlashColor && trFlashOpacity > 0.01 && (
-                <div
-                  className="absolute inset-0 z-15 pointer-events-none"
-                  style={{ backgroundColor: trFlashColor, opacity: trFlashOpacity }}
-                />
-              )}
-
-              {/* If current track is hidden, show overlay placeholder */}
-              {!isCurrentTrackVisible && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-slate-400 z-10 pointer-events-none text-xs">
-                  <EyeOff className="w-6 h-6 mb-1 text-slate-500" />
-                  <span>Camada Oculta</span>
-                </div>
-              )}
-
-              {/* Logo / Image Overlay Live Preview (Timeline Logo clips OR legacy logoOverlay) */}
-              {activeLogoClips.length > 0 ? (
-                activeLogoClips.map((lc) => {
-                  let lcPos = 'top-4 right-4';
-                  if (lc.position === 'top-left') lcPos = 'top-4 left-4';
-                  else if (lc.position === 'bottom-right') lcPos = 'bottom-6 right-4';
-                  else if (lc.position === 'bottom-left') lcPos = 'bottom-6 left-4';
-                  else if (lc.position === 'center') lcPos = 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2';
-                  return (
-                    <div
-                      key={lc.id}
-                      className={`absolute ${lcPos} pointer-events-none z-20`}
-                      style={{
-                        width: `${lc.scale || 15}%`,
-                        opacity: (lc.opacity ?? 100) / 100
-                      }}
-                    >
-                      <img
-                        src={lc.videoUrl}
-                        alt={lc.videoName || 'Logo'}
-                        className="w-full h-auto object-contain drop-shadow-md"
-                      />
-                    </div>
-                  );
-                })
-              ) : logoOverlay?.enabled && logoOverlay?.url ? (
-                <div
-                  className={`absolute ${logoPosClass} pointer-events-none z-20`}
-                  style={{
-                    width: `${logoOverlay.scale || 15}%`,
-                    opacity: (logoOverlay.opacity || 100) / 100
-                  }}
-                >
-                  <img
-                    src={logoOverlay.url}
-                    alt="Logo"
-                    className="w-full h-auto object-contain drop-shadow-md"
-                  />
-                </div>
-              ) : null}
-
-              {/* Subtitle Overlay Live Preview (CapCut-style + Phrase/Word/Char Animations) */}
-              {activeSub && (() => {
-                const dur = Math.max(0.1, (activeSub.end || 0) - (activeSub.start || 0));
-                const animIn = subtitleStyle.animIn || 'pop';
-                const animOut = subtitleStyle.animOut || 'fade';
-                const maxPerSide = (animIn !== 'none' && animOut !== 'none') ? dur / 2 : dur;
-                const animDur = Math.max(0.05, Math.min(maxPerSide, subtitleStyle.animDuration ?? 0.25));
-                const elapsed = Math.max(0, currentTime - (activeSub.start || 0));
-                const remaining = Math.max(0, (activeSub.end || 0) - currentTime);
-                const inP = Math.min(1, elapsed / animDur);
-                const outP = Math.min(1, remaining / animDur);
-                const granularity = subtitleStyle.animGranularity || 'phrase';
-
-                const computeAnimTransform = (pIn, pOut) => {
-                  let opacity = 1;
-                  let scale = 1;
-                  let tx = 0;
-                  let ty = 0;
-
-                  if (pIn < 1) {
-                    if (animIn === 'fade') {
-                      opacity *= pIn;
-                    } else if (animIn === 'typewriter') {
-                      opacity *= pIn >= 0.5 ? 1 : 0;
-                    } else if (animIn === 'pop') {
-                      const ease = 1 - Math.pow(1 - pIn, 3);
-                      scale *= 0.45 + 0.55 * ease + Math.sin(pIn * Math.PI) * 0.08;
-                      opacity *= Math.min(1, pIn * 2);
-                    } else if (animIn === 'slide-up') {
-                      ty += (1 - pIn) * 24;
-                      opacity *= pIn;
-                    } else if (animIn === 'slide-down') {
-                      ty -= (1 - pIn) * 24;
-                      opacity *= pIn;
-                    } else if (animIn === 'slide-left') {
-                      tx += (1 - pIn) * 32;
-                      opacity *= pIn;
-                    } else if (animIn === 'slide-right') {
-                      tx -= (1 - pIn) * 32;
-                      opacity *= pIn;
-                    }
-                  }
-
-                  if (pOut < 1) {
-                    if (animOut === 'fade') {
-                      opacity *= pOut;
-                    } else if (animOut === 'pop') {
-                      scale *= 0.5 + 0.5 * pOut;
-                      opacity *= pOut;
-                    } else if (animOut === 'slide-up') {
-                      ty -= (1 - pOut) * 24;
-                      opacity *= pOut;
-                    } else if (animOut === 'slide-down') {
-                      ty += (1 - pOut) * 24;
-                      opacity *= pOut;
-                    }
-                  }
-                  return { opacity, scale, tx, ty };
-                };
-
-                const outlineW = subtitleStyle.outlineWidth ?? 3;
-                const hasBg = subtitleStyle.bgColor && subtitleStyle.bgColor !== 'none';
-                const outlineCol = subtitleStyle.outlineColor || '#000000';
-                const textShadow = !hasBg && outlineW > 0
-                  ? `0 0 ${outlineW * 2}px ${outlineCol}, -${outlineW}px -${outlineW}px 0 ${outlineCol}, ${outlineW}px -${outlineW}px 0 ${outlineCol}, -${outlineW}px ${outlineW}px 0 ${outlineCol}, ${outlineW}px ${outlineW}px 0 ${outlineCol}`
-                  : 'none';
-
-                const isSegmented = granularity === 'word' || granularity === 'char' || animIn === 'typewriter';
-                const wholeAnim = isSegmented ? { opacity: 1, scale: 1, tx: 0, ty: 0 } : computeAnimTransform(inP, outP);
-
-                const renderSegmentedText = () => {
-                  const raw = activeSub.text || '';
-                  const mode = (granularity === 'phrase' && animIn === 'typewriter') ? 'char' : granularity;
-                  const tokens = mode === 'word' ? raw.split(/(\s+)/) : Array.from(raw);
-                  const activeIndices = [];
-                  tokens.forEach((tok, idx) => {
-                    if (tok && !/^\s+$/.test(tok)) activeIndices.push(idx);
-                  });
-                  const total = Math.max(1, activeIndices.length);
-                  const indexMap = new Map(activeIndices.map((tokIdx, order) => [tokIdx, order]));
-
-                  return tokens.map((tok, idx) => {
-                    if (!tok) return null;
-                    if (tok === '\n') return <br key={idx} />;
-                    if (/^\s+$/.test(tok)) {
-                      return <span key={idx} className="whitespace-pre">{tok}</span>;
-                    }
-                    const order = indexMap.get(idx) ?? 0;
-                    const startFrac = (order / total) * 0.7;
-                    const tokenInP = animIn === 'none' ? 1 : Math.max(0, Math.min(1, (inP - startFrac) / 0.3));
-                    const outDelay = (order / total) * 0.7;
-                    const tokenOutP = animOut === 'none' ? 1 : Math.max(0, Math.min(1, (outP - (1 - outDelay - 0.3)) / 0.3));
-                    const { opacity, scale, tx, ty } = computeAnimTransform(tokenInP, tokenOutP);
-
-                    return (
-                      <span
-                        key={idx}
-                        className="inline-block"
+                        key={lc.id}
+                        className={`absolute ${lcPos} pointer-events-none z-20`}
                         style={{
-                          opacity,
-                          transform: `translate(${tx}px, ${ty}px) scale(${scale})`
+                          width: `${lc.scale || 15}%`,
+                          opacity: (lc.opacity ?? 100) / 100
                         }}
                       >
-                        {tok}
-                      </span>
+                        <img
+                          src={lc.videoUrl}
+                          alt={lc.videoName || 'Logo'}
+                          className="w-full h-auto object-contain drop-shadow-md"
+                        />
+                      </div>
                     );
-                  });
-                };
-
-                const subPosX = evaluateKeyframes(activeSub.keyframes?.posX, elapsed, activeSub.posX ?? subtitleStyle.posX ?? 0);
-                const subPosY = evaluateKeyframes(activeSub.keyframes?.posY, elapsed, activeSub.posY ?? subtitleStyle.posY ?? 82);
-                const isSubSelected = selectedSubtitleId === activeSub.id;
-
-                return (
+                  })
+                ) : logoOverlay?.enabled && logoOverlay?.url ? (
                   <div
-                    onPointerDown={(e) => handleSubtitlePointerDown(e, activeSub)}
-                    className={`absolute z-30 max-w-[90%] cursor-move select-none ${
-                      isSubSelected ? 'ring-2 ring-purple-400 rounded-lg shadow-[0_0_16px_rgba(192,132,252,0.4)]' : ''
-                    }`}
+                    className={`absolute ${logoPosClass} pointer-events-none z-20`}
                     style={{
-                      left: `${50 + subPosX}%`,
-                      top: `${subPosY}%`,
-                      transform: `translate(-50%, -50%) translate(${wholeAnim.tx}px, ${wholeAnim.ty}px) scale(${wholeAnim.scale})`,
-                      opacity: wholeAnim.opacity
+                      width: `${logoOverlay.scale || 15}%`,
+                      opacity: (logoOverlay.opacity || 100) / 100
                     }}
                   >
+                    <img
+                      src={logoOverlay.url}
+                      alt="Logo"
+                      className="w-full h-auto object-contain drop-shadow-md"
+                    />
+                  </div>
+                ) : null}
+
+                {/* Subtitle Overlay Live Preview (CapCut-style + Phrase/Word/Char Animations) */}
+                {activeSub && (() => {
+                  const dur = Math.max(0.1, (activeSub.end || 0) - (activeSub.start || 0));
+                  const animIn = subtitleStyle.animIn || 'pop';
+                  const animOut = subtitleStyle.animOut || 'fade';
+                  const maxPerSide = (animIn !== 'none' && animOut !== 'none') ? dur / 2 : dur;
+                  const animDur = Math.max(0.05, Math.min(maxPerSide, subtitleStyle.animDuration ?? 0.25));
+                  const elapsed = Math.max(0, currentTime - (activeSub.start || 0));
+                  const remaining = Math.max(0, (activeSub.end || 0) - currentTime);
+                  const inP = Math.min(1, elapsed / animDur);
+                  const outP = Math.min(1, remaining / animDur);
+                  const granularity = subtitleStyle.animGranularity || 'phrase';
+
+                  const computeAnimTransform = (pIn, pOut) => {
+                    let opacity = 1;
+                    let scale = 1;
+                    let tx = 0;
+                    let ty = 0;
+
+                    if (pIn < 1) {
+                      if (animIn === 'fade') {
+                        opacity *= pIn;
+                      } else if (animIn === 'typewriter') {
+                        opacity *= pIn >= 0.5 ? 1 : 0;
+                      } else if (animIn === 'pop') {
+                        const ease = 1 - Math.pow(1 - pIn, 3);
+                        scale *= 0.45 + 0.55 * ease + Math.sin(pIn * Math.PI) * 0.08;
+                        opacity *= Math.min(1, pIn * 2);
+                      } else if (animIn === 'slide-up') {
+                        ty += (1 - pIn) * 24;
+                        opacity *= pIn;
+                      } else if (animIn === 'slide-down') {
+                        ty -= (1 - pIn) * 24;
+                        opacity *= pIn;
+                      } else if (animIn === 'slide-left') {
+                        tx += (1 - pIn) * 32;
+                        opacity *= pIn;
+                      } else if (animIn === 'slide-right') {
+                        tx -= (1 - pIn) * 32;
+                        opacity *= pIn;
+                      }
+                    }
+
+                    if (pOut < 1) {
+                      if (animOut === 'fade') {
+                        opacity *= pOut;
+                      } else if (animOut === 'pop') {
+                        scale *= 0.5 + 0.5 * pOut;
+                        opacity *= pOut;
+                      } else if (animOut === 'slide-up') {
+                        ty -= (1 - pOut) * 24;
+                        opacity *= pOut;
+                      } else if (animOut === 'slide-down') {
+                        ty += (1 - pOut) * 24;
+                        opacity *= pOut;
+                      }
+                    }
+                    return { opacity, scale, tx, ty };
+                  };
+
+                  const outlineW = subtitleStyle.outlineWidth ?? 3;
+                  const hasBg = subtitleStyle.bgColor && subtitleStyle.bgColor !== 'none';
+                  const outlineCol = subtitleStyle.outlineColor || '#000000';
+                  const textShadow = !hasBg && outlineW > 0
+                    ? `0 0 ${outlineW * 2}px ${outlineCol}, -${outlineW}px -${outlineW}px 0 ${outlineCol}, ${outlineW}px -${outlineW}px 0 ${outlineCol}, -${outlineW}px ${outlineW}px 0 ${outlineCol}, ${outlineW}px ${outlineW}px 0 ${outlineCol}`
+                    : 'none';
+
+                  const isSegmented = granularity === 'word' || granularity === 'char' || animIn === 'typewriter';
+                  const wholeAnim = isSegmented ? { opacity: 1, scale: 1, tx: 0, ty: 0 } : computeAnimTransform(inP, outP);
+
+                  const renderSegmentedText = () => {
+                    const raw = activeSub.text || '';
+                    const mode = (granularity === 'phrase' && animIn === 'typewriter') ? 'char' : granularity;
+                    const tokens = mode === 'word' ? raw.split(/(\s+)/) : Array.from(raw);
+                    const activeIndices = [];
+                    tokens.forEach((tok, idx) => {
+                      if (tok && !/^\s+$/.test(tok)) activeIndices.push(idx);
+                    });
+                    const total = Math.max(1, activeIndices.length);
+                    const indexMap = new Map(activeIndices.map((tokIdx, order) => [tokIdx, order]));
+
+                    return tokens.map((tok, idx) => {
+                      if (!tok) return null;
+                      if (tok === '\n') return <br key={idx} />;
+                      if (/^\s+$/.test(tok)) {
+                        return <span key={idx} className="whitespace-pre">{tok}</span>;
+                      }
+                      const order = indexMap.get(idx) ?? 0;
+                      const startFrac = (order / total) * 0.7;
+                      const tokenInP = animIn === 'none' ? 1 : Math.max(0, Math.min(1, (inP - startFrac) / 0.3));
+                      const outDelay = (order / total) * 0.7;
+                      const tokenOutP = animOut === 'none' ? 1 : Math.max(0, Math.min(1, (outP - (1 - outDelay - 0.3)) / 0.3));
+                      const { opacity, scale, tx, ty } = computeAnimTransform(tokenInP, tokenOutP);
+
+                      return (
+                        <span
+                          key={idx}
+                          className="inline-block"
+                          style={{
+                            opacity,
+                            transform: `translate(${tx}px, ${ty}px) scale(${scale})`
+                          }}
+                        >
+                          {tok}
+                        </span>
+                      );
+                    });
+                  };
+
+                  const subPosX = evaluateKeyframes(activeSub.keyframes?.posX, elapsed, activeSub.posX ?? subtitleStyle.posX ?? 0);
+                  const subPosY = evaluateKeyframes(activeSub.keyframes?.posY, elapsed, activeSub.posY ?? subtitleStyle.posY ?? 82);
+                  const isSubSelected = selectedSubtitleId === activeSub.id;
+
+                  return (
                     <div
-                      className={`text-center px-3 py-1 rounded-lg ${
-                        (subtitleStyle.bold ?? true) ? 'font-extrabold' : 'font-medium'
-                      } ${(subtitleStyle.uppercase ?? true) ? 'uppercase' : ''}`}
+                      onPointerDown={(e) => handleSubtitlePointerDown(e, activeSub)}
+                      className={`absolute z-30 max-w-[90%] cursor-move select-none ${isSubSelected ? 'ring-2 ring-purple-400 rounded-lg shadow-[0_0_16px_rgba(192,132,252,0.4)]' : ''
+                        }`}
                       style={{
+                        left: `${50 + subPosX}%`,
+                        top: `${subPosY}%`,
+                        width: 'max-content',
+                        transform: `translate(-50%, -50%) translate(${wholeAnim.tx}px, ${wholeAnim.ty}px) scale(${wholeAnim.scale})`,
+                        opacity: wholeAnim.opacity
+                      }}
+                    >
+                      <div
+                            } ${(subtitleStyle.uppercase ?? true) ? 'uppercase' : ''}`}
+                      style={{
+                        width: 'max-content',
                         fontFamily: subtitleStyle.fontFamily || 'Montserrat, sans-serif',
                         color: subtitleStyle.color || '#FACC15',
-                        fontSize: `${subtitleStyle.fontSize || 24}px`,
+                        fontSize: `${subtitleStyle.fontSize || 24} px`,
                         background:
                           subtitleStyle.bgColor === 'gradient-blue'
                             ? 'linear-gradient(90deg, rgba(14,116,144,0.94) 0%, rgba(14,116,144,0.6) 55%, rgba(14,116,144,0) 100%)'
@@ -1373,66 +1370,68 @@ export default function Player({
                           key={corner}
                           onPointerDown={(e) => handleSubtitleResizeStart(e, activeSub, corner)}
                           className={`absolute ${posCls} w-3 h-3 rounded-sm bg-purple-400 border-2 border-slate-950 shadow-md z-40`}
-                          title="Arraste para redimensionar o texto"
-                        />
-                      );
-                    })}
+                                  title="Arraste para redimensionar o texto"
+                                />
+                              );
+                            })
+                  }
                   </div>
-                );
+            );
               })()}
 
-              {/* Badges Overlay */}
-              <div className="absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none z-20">
-                {(activeClip?.enhancement && activeClip.enhancement !== 'none') || (enhancement !== 'none') ? (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-950/90 backdrop-blur-md border border-indigo-500/50 text-[10px] font-bold text-indigo-200 shadow-lg">
-                    <Check className="w-3 h-3 text-emerald-400 stroke-[3]" />
-                    <span>
-                      {activeEnhancement === 'cas_rtx' || activeEnhancement === 'sharpen'
-                        ? '⚡ Super Nitidez RTX (CAS)'
-                        : activeEnhancement === 'whatsapp_turbo'
+            {/* Badges Overlay */}
+            <div className="absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none z-20">
+              {(activeClip?.enhancement && activeClip.enhancement !== 'none') || (enhancement !== 'none') ? (
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-950/90 backdrop-blur-md border border-indigo-500/50 text-[10px] font-bold text-indigo-200 shadow-lg">
+                  <Check className="w-3 h-3 text-emerald-400 stroke-[3]" />
+                  <span>
+                    {activeEnhancement === 'cas_rtx' || activeEnhancement === 'sharpen'
+                      ? '⚡ Super Nitidez RTX (CAS)'
+                      : activeEnhancement === 'whatsapp_turbo'
                         ? 'WhatsApp Turbo HD'
                         : activeEnhancement === 'super_1080p'
-                        ? 'Upscale Full HD'
-                        : 'Melhoria Ativa'}
-                    </span>
-                  </div>
-                ) : null}
+                          ? 'Upscale Full HD'
+                          : 'Melhoria Ativa'}
+                  </span>
+                </div>
+              ) : null}
 
-                {activeClip?.speed && activeClip.speed !== 1.0 && (
-                  <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-950/90 backdrop-blur-md border border-amber-500/50 text-[10px] font-bold text-amber-300">
-                    <span>{activeClip.speed}x</span>
-                  </div>
-                )}
+              {activeClip?.speed && activeClip.speed !== 1.0 && (
+                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-950/90 backdrop-blur-md border border-amber-500/50 text-[10px] font-bold text-amber-300">
+                  <span>{activeClip.speed}x</span>
+                </div>
+              )}
 
-                {activeClip?.scale && activeClip.scale !== 100 && (
-                  <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-cyan-950/90 backdrop-blur-md border border-cyan-500/50 text-[10px] font-bold text-cyan-300">
-                    <span>Escala: {activeClip.scale}%</span>
-                  </div>
-                )}
+              {activeClip?.scale && activeClip.scale !== 100 && (
+                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-cyan-950/90 backdrop-blur-md border border-cyan-500/50 text-[10px] font-bold text-cyan-300">
+                  <span>Escala: {activeClip.scale}%</span>
+                </div>
+              )}
 
-                {(activeClip?.fadeIn > 0 || activeClip?.fadeOut > 0) && (
-                  <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/90 backdrop-blur-md border border-purple-500/50 text-[10px] font-bold text-purple-300">
-                    <span>Fade: In {activeClip.fadeIn || 0}s | Out {activeClip.fadeOut || 0}s</span>
-                  </div>
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="flex flex-col items-center justify-center p-8 text-center text-slate-500">
-              <div className="w-16 h-16 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-center mb-3">
-                <Play className="w-7 h-7 text-slate-600 ml-1" />
-              </div>
-              <p className="text-sm font-semibold text-slate-400">Nenhum vídeo carregado</p>
-              <p className="text-xs text-slate-600 mt-1 max-w-[280px]">
-                Importe um vídeo no topo ou selecione no Banco de Mídias para começar.
-              </p>
+              {(activeClip?.fadeIn > 0 || activeClip?.fadeOut > 0) && (
+                <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/90 backdrop-blur-md border border-purple-500/50 text-[10px] font-bold text-purple-300">
+                  <span>Fade: In {activeClip.fadeIn || 0}s | Out {activeClip.fadeOut || 0}s</span>
+                </div>
+              )}
             </div>
+          </>
+          ) : (
+          <div className="flex flex-col items-center justify-center p-8 text-center text-slate-500">
+            <div className="w-16 h-16 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-center mb-3">
+              <Play className="w-7 h-7 text-slate-600 ml-1" />
+            </div>
+            <p className="text-sm font-semibold text-slate-400">Nenhum vídeo carregado</p>
+            <p className="text-xs text-slate-600 mt-1 max-w-[280px]">
+              Importe um vídeo no topo ou selecione no Banco de Mídias para começar.
+            </p>
+          </div>
           )}
         </div>
       </div>
 
-      {/* Bottom Floating Controls Bar */}
-      {videoUrl && (
+      {/* Bottom Floating Controls Bar */ }
+    {
+      videoUrl && (
         <div className="w-full max-w-2xl mx-auto mt-2 px-4 py-2 rounded-xl bg-[#141724]/95 backdrop-blur-md border border-slate-800 flex items-center justify-between shadow-lg shrink-0 z-30">
           {/* Left: Timecode */}
           <div className="flex items-center gap-2 font-mono text-xs text-slate-300">
@@ -1487,7 +1486,8 @@ export default function Player({
             </button>
           </div>
         </div>
-      )}
-    </div>
+      )
+    }
+    </div >
   );
-}
+  }

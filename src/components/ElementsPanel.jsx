@@ -50,6 +50,9 @@ export default function ElementsPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dataUrl, name })
       });
+      if (!res.ok) {
+        throw new Error(`Servidor retornou HTTP ${res.status}. Reinicie o servidor local para carregar a rota /api/elements/save.`);
+      }
       const data = await res.json();
       if (!data.success) throw new Error(data.error || 'Falha ao salvar elemento');
       if (isWallpaper && onInsertWallpaper) {

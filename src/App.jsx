@@ -1211,20 +1211,22 @@ export default function App() {
   };
 
   const handleInsertElement = ({ url, path, name, scale = 35 }) => {
-    let targetTrackId = tracks[tracks.length - 1]?.id || 'track_1';
-    if (tracks.length === 1 && clips.length > 0) {
+    // Always place objects on an upper track above base Faixa 1 (creating one if needed)
+    let targetTrackId = tracks.length > 1 ? tracks[tracks.length - 1].id : null;
+    if (!targetTrackId) {
       const newTrackId = `track_${Date.now()}`;
       setTracks(prev => [...prev, { id: newTrackId, name: `Faixa ${prev.length + 1}`, visible: true, muted: false, locked: false }]);
       targetTrackId = newTrackId;
     }
-    const newClipId = `elem_${Date.now()}`;
+    const startAt = Math.max(0, Number(currentTime) || 0);
+    const newClipId = `elem_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
     const newClip = {
       id: newClipId,
       trackId: targetTrackId,
       clipType: 'image',
       start: 0,
       end: 5,
-      timelineStart: Math.max(0, Number(currentTime) || 0),
+      timelineStart: startAt,
       videoUrl: url,
       videoPath: path,
       videoName: name,
