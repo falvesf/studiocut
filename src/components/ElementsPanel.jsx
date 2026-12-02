@@ -65,7 +65,11 @@ export default function ElementsPanel({
 
   const updateSelectedShape = (patch) => {
     if (!selectedShapeClip || !activeShapeConfig) return;
-    const nextCfg = { ...activeShapeConfig, ...patch };
+    const curSx = selectedShapeClip.scaleX !== undefined ? selectedShapeClip.scaleX : 1;
+    const curSy = selectedShapeClip.scaleY !== undefined ? selectedShapeClip.scaleY : 1;
+    const bakedW = curSx !== 1 ? Math.max(120, Math.round((activeShapeConfig.width || 600) * curSx)) : (activeShapeConfig.width || 600);
+    const bakedH = curSy !== 1 ? Math.max(60, Math.round((activeShapeConfig.height || 420) * curSy)) : (activeShapeConfig.height || 420);
+    const nextCfg = { ...activeShapeConfig, ...patch, width: bakedW, height: bakedH };
     const renderCfg = {
       ...nextCfg,
       fillColor2: nextCfg.solidColor ? nextCfg.fillColor : nextCfg.fillColor2,
@@ -78,6 +82,8 @@ export default function ElementsPanel({
     setClips(prev => prev.map(c => c.id === clipId ? {
       ...c,
       videoUrl: dataUrl,
+      scaleX: 1,
+      scaleY: 1,
       shapeConfig: nextCfg
     } : c));
 

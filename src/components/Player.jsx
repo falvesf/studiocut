@@ -1488,7 +1488,7 @@ export default function Player({
                       }}
                     >
                     <div
-                      className={`text-center px-3 py-1 ${hasBg ? 'rounded-full' : 'rounded-lg'} whitespace-pre ${
+                      className={`text-center px-3 py-1 ${hasBg ? 'rounded-xl' : 'rounded-lg'} whitespace-pre ${
                         (subtitleStyle.bold ?? true) ? 'font-extrabold' : 'font-medium'
                       } ${(subtitleStyle.uppercase ?? true) ? 'uppercase' : ''}`}
                       style={{
