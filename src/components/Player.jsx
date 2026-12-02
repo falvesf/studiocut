@@ -1003,9 +1003,9 @@ export default function Player({
         {/* Center Viewport */}
         <div className="flex-1 w-full min-h-0 flex items-center justify-center overflow-hidden relative">
           <div
-            style={{ ...aspectStyle, width: '100%', height: '100%' }}
+            style={aspectStyle}
             ref={videoStageRef}
-            className="max-h-full max-w-full relative flex items-center justify-center rounded-xl overflow-hidden border border-slate-800 shadow-2xl bg-black"
+            className="h-full w-auto max-h-full max-w-full relative flex items-center justify-center rounded-xl overflow-hidden border border-slate-800 shadow-2xl bg-black"
           >
             {/* Layer 1: Background Layer (Timeline Fundo clip OR legacy backgroundLayer) */}
             {(activeBgClip?.videoUrl || backgroundLayer?.url) && (
