@@ -1498,18 +1498,29 @@ export async function enhanceMediaWithAI({
   const hw = await detectHardwareCapabilities();
   const gpuArgs = hw.encoderType === 'nvenc' ? ['-g', '1'] : [];
   const chosenModel = model || 'realesrgan-x4plus';
+  // realesrgan-x4plus only has native 4x weights; passing -s 2 causes scrambled 2x2 tiles in ncnn-vulkan
+  const nativeScale = chosenModel.startsWith('realesrgan-x4plus') ? 4 : scale;
 
   if (isImage) {
     onProgress({ percent: 25, message: 'Restaurando imagem com IA (Real-ESRGAN)...' });
-    const args = ['-i', inputPath, '-o', outputPath, '-m', modelsDir, '-n', chosenModel, '-s', String(scale), ...gpuArgs];
+    const rawOut = nativeScale !== scale ? `${outputPath}.raw4x.png` : outputPath;
+    const args = ['-i', inputPath, '-o', rawOut, '-m', modelsDir, '-n', chosenModel, '-s', String(nativeScale), ...gpuArgs];
     try {
       await runProcess(exePath, args, { cwd: exeDir });
     } catch (e) {
       if (gpuArgs.length > 0) {
-        await runProcess(exePath, ['-i', inputPath, '-o', outputPath, '-m', modelsDir, '-n', chosenModel, '-s', String(scale)], { cwd: exeDir });
+        await runProcess(exePath, ['-i', inputPath, '-o', rawOut, '-m', modelsDir, '-n', chosenModel, '-s', String(nativeScale)], { cwd: exeDir });
       } else {
         throw e;
       }
+    }
+    if (rawOut !== outputPath) {
+      await runProcess(getFFmpegPath(), [
+        '-y', '-i', rawOut,
+        '-vf', `scale=w='min(2160,round(iw/2)*2)':h=-2:flags=lanczos`,
+        outputPath
+      ]);
+      try { fs.unlinkSync(rawOut); } catch {}
     }
     onProgress({ percent: 100, message: 'Imagem restaurada com IA!' });
     return { outputPath };
@@ -1538,7 +1549,7 @@ export async function enhanceMediaWithAI({
     if (totalFrames === 0) throw new Error('Nenhum quadro extraído do trecho.');
 
     onProgress({ percent: 20, message: `Processando ${totalFrames} quadros com IA (${hw.gpuName || 'GPU'})...` });
-    const aiArgs = ['-i', inDir, '-o', outDir, '-m', modelsDir, '-n', chosenModel, '-s', String(scale), '-f', 'png', ...gpuArgs];
+    const aiArgs = ['-i', inDir, '-o', outDir, '-m', modelsDir, '-n', chosenModel, '-s', String(nativeScale), '-f', 'png', ...gpuArgs];
     const pollTimer = setInterval(() => {
       try {
         const done = fs.readdirSync(outDir).filter(f => f.endsWith('.png')).length;
@@ -1551,7 +1562,7 @@ export async function enhanceMediaWithAI({
       await runProcess(exePath, aiArgs, { cwd: exeDir });
     } catch (e) {
       if (gpuArgs.length > 0) {
-        await runProcess(exePath, ['-i', inDir, '-o', outDir, '-m', modelsDir, '-n', chosenModel, '-s', String(scale), '-f', 'png'], { cwd: exeDir });
+        await runProcess(exePath, ['-i', inDir, '-o', outDir, '-m', modelsDir, '-n', chosenModel, '-s', String(nativeScale), '-f', 'png'], { cwd: exeDir });
       } else {
         throw e;
       }
@@ -1569,6 +1580,8 @@ export async function enhanceMediaWithAI({
     } else {
       encArgs.push('-map', '0:v:0');
     }
+    // Downscale 4x AI output cleanly to max 1920px wide/tall with even dimensions for H.264
+    encArgs.push('-vf', `scale=w='if(gt(iw,ih),min(1920,round(iw/2)*2),-2)':h='if(gt(iw,ih),-2,min(1920,round(ih/2)*2))':flags=lanczos`);
     if (hw.encoderType === 'nvenc') {
       encArgs.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '18');
     } else {
