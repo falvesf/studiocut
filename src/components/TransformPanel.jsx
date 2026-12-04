@@ -7,6 +7,7 @@ export default function TransformPanel({
   clips,
   setClips,
   selectedClipId,
+  selectedClipIds = [],
   currentTime = 0,
   setCurrentTime = () => {},
   videoInfo,
@@ -16,6 +17,7 @@ export default function TransformPanel({
 }) {
   const selectedClipIndex = clips.findIndex(c => c.id === selectedClipId);
   const selectedClip = clips[selectedClipIndex] || clips[0];
+  const targetClipIds = selectedClipIds.length > 0 ? selectedClipIds : (selectedClip ? [selectedClip.id] : []);
 
   const clipTimelineStart = selectedClip?.timelineStart !== undefined ? selectedClip.timelineStart : (selectedClip?.start || 0);
   const localTime = Math.max(0, currentTime - clipTimelineStart);
@@ -33,9 +35,14 @@ export default function TransformPanel({
   const currentPosY = Math.round(evaluateKeyframes(posYKeyframes, localTime, basePosY));
   const currentEnhancement = selectedClip?.enhancement || enhancement || 'none';
 
-  const updateSelectedClip = (fields) => {
-    if (!selectedClip) return;
-    setClips(prev => prev.map(c => c.id === selectedClip.id ? { ...c, ...fields } : c));
+  const updateSelectedClip = (fieldsOrUpdater) => {
+    if (targetClipIds.length === 0) return;
+    const idSet = new Set(targetClipIds);
+    setClips(prev => prev.map(c => {
+      if (!idSet.has(c.id)) return c;
+      const patch = typeof fieldsOrUpdater === 'function' ? fieldsOrUpdater(c) : fieldsOrUpdater;
+      return { ...c, ...patch };
+    }));
   };
 
   const updatePropWithKeyframe = (prop, value) => {
@@ -116,6 +123,11 @@ export default function TransformPanel({
         <p className="text-slate-400 text-[11px]">
           Aumente a escala do vídeo até 800% e enquadre o trecho com precisão sem bordas pretas (estilo CapCut).
         </p>
+        {targetClipIds.length > 1 && (
+          <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 text-[11px] font-semibold">
+            Edição em lote: aplicando alterações em {targetClipIds.length} mídias selecionadas.
+          </div>
+        )}
       </div>
 
       <div className="bg-slate-900/90 p-3.5 rounded-xl border border-slate-800 space-y-4">
@@ -174,13 +186,16 @@ export default function TransformPanel({
             </span>
             <button
               type="button"
-              onClick={() => updateSelectedClip({
-                blurBg: true,
-                blurAmount: selectedClip?.blurAmount || 25,
-                borderWidth: selectedClip?.borderWidth || 8,
-                borderColor: selectedClip?.borderColor || '#FFFFFF',
-                shadowEnabled: true,
-                scale: currentScale >= 95 ? 80 : currentScale
+              onClick={() => updateSelectedClip((c) => {
+                const clipScale = c?.scale !== undefined ? c.scale : 100;
+                return {
+                  blurBg: true,
+                  blurAmount: c?.blurAmount || 25,
+                  borderWidth: c?.borderWidth || 8,
+                  borderColor: c?.borderColor || '#FFFFFF',
+                  shadowEnabled: true,
+                  scale: clipScale >= 95 ? 80 : clipScale
+                };
               })}
               className="px-2 py-1 rounded-md bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-[10px] font-bold shadow cursor-pointer transition"
               title="Aplica borda branca, sombra e fundo borrado da própria imagem/vídeo"

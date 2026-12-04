@@ -126,6 +126,8 @@ export default function Timeline({
   setClips,
   selectedClipId,
   setSelectedClipId,
+  selectedClipIds: propSelectedClipIds,
+  setSelectedClipIds: propSetSelectedClipIds,
   tracks = [{ id: 'track_1', name: 'Faixa 1', visible: true, muted: false, locked: false }],
   setTracks = () => {},
   subtitles = [],
@@ -167,7 +169,9 @@ export default function Timeline({
   const [dragClipState, setDragClipState] = useState(null); // { clipId, startX, startY, origStart, origTrackId, currentStart, currentTrackId, deltaY, clipDur }
   const [snapGuideTime, setSnapGuideTime] = useState(null);
   const [transitionMenuClipId, setTransitionMenuClipId] = useState(null);
-  const [selectedClipIds, setSelectedClipIds] = useState([]);
+  const [localSelectedClipIds, setLocalSelectedClipIds] = useState([]);
+  const selectedClipIds = propSelectedClipIds !== undefined ? propSelectedClipIds : localSelectedClipIds;
+  const setSelectedClipIds = propSetSelectedClipIds || setLocalSelectedClipIds;
   const [multiDurationInput, setMultiDurationInput] = useState('3');
   const [marqueeBox, setMarqueeBox] = useState(null);
   const isResizingTransition = useRef(false);
@@ -271,18 +275,18 @@ export default function Timeline({
 
     setCurrentTime(clampedTime);
 
-    // Sync HTML5 video element with active clip under needle
-    const active = clipsWithTimeline.find(c => clampedTime >= c.timelineStart && clampedTime <= c.timelineEnd) || clipsWithTimeline[0];
+    // Sync HTML5 video element with active clip under needle, preferring the track the user is working on
+    const preferredTrackId = selectedClip?.trackId || 'track_1';
+    const active =
+      clipsWithTimeline.find(c => (c.trackId || 'track_1') === preferredTrackId && clampedTime >= c.timelineStart && clampedTime <= c.timelineEnd) ||
+      clipsWithTimeline.find(c => clampedTime >= c.timelineStart && clampedTime <= c.timelineEnd) ||
+      clipsWithTimeline[0];
     if (active && videoRef?.current) {
       const localTime = active.start + (clampedTime - active.timelineStart) * (active.speed || 1.0);
       if (active.videoUrl && !videoRef.current.src.endsWith(active.videoUrl)) {
         videoRef.current.src = active.videoUrl;
       }
       videoRef.current.currentTime = Math.max(0, localTime);
-
-      if (active.id !== selectedClipId) {
-        setSelectedClipId(active.id);
-      }
     }
   };
 

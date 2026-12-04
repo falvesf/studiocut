@@ -719,6 +719,21 @@ export function executeRender({
       videoInputMap[v] = idx;
     });
 
+    // Probe each unique video input to know whether it actually has an audio stream
+    const videoHasAudioMap = {};
+    await Promise.all(uniqueVideos.map(async (v) => {
+      if (isImageFile(v)) {
+        videoHasAudioMap[v] = false;
+        return;
+      }
+      try {
+        const info = await probeVideo(v);
+        videoHasAudioMap[v] = !!info.hasAudio;
+      } catch (e) {
+        videoHasAudioMap[v] = false;
+      }
+    }));
+
     let nextInputIdx = uniqueVideos.length;
 
     // Active independent audio clips (excluding muted clips and muted audio tracks)
@@ -821,8 +836,10 @@ export function executeRender({
     const clipLabelsA = [];
 
     activeClips.forEach((c, idx) => {
-      const vSrc = videoInputMap[c.videoPath || inputVideo] || 0;
-      const isImgSrc = c.clipType === 'image' || isImageFile(c.videoPath || inputVideo);
+      const srcPath = c.videoPath || inputVideo;
+      const vSrc = videoInputMap[srcPath] || 0;
+      const isImgSrc = c.clipType === 'image' || isImageFile(srcPath);
+      const srcHasAudio = !isImgSrc && (videoHasAudioMap[srcPath] === true);
       const dur = c.end - c.start;
       const speed = c.speed || 1.0;
       const scaledDur = dur / speed;
@@ -832,14 +849,16 @@ export function executeRender({
       let vFilters = isImgSrc
         ? `trim=duration=${scaledDur.toFixed(3)},setpts=PTS-STARTPTS,fps=30`
         : `trim=start=${c.start}:end=${c.end},setpts=PTS-STARTPTS`;
-      let aFilters = isImgSrc
+      let aFilters = !srcHasAudio
         ? `atrim=0:${scaledDur.toFixed(3)},asetpts=PTS-STARTPTS`
         : `atrim=start=${c.start}:end=${c.end},asetpts=PTS-STARTPTS`;
 
       if (!isImgSrc && speed !== 1.0) {
         vFilters += `,setpts=(1/${speed})*PTS`;
-        const aTempoStr = buildAtempoFilter(speed);
-        if (aTempoStr) aFilters += `,${aTempoStr}`;
+        if (srcHasAudio) {
+          const aTempoStr = buildAtempoFilter(speed);
+          if (aTempoStr) aFilters += `,${aTempoStr}`;
+        }
       }
 
       // Zoom / Scale / Position / Border / Blurred Background
@@ -877,7 +896,7 @@ export function executeRender({
 
         filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'${postComp}[${vLabel}]`);
 
-        if (isImgSrc) {
+        if (!srcHasAudio) {
           filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
         } else {
           if (mutedTrackIds.has(c.trackId) || c.muted) aFilters += `,volume=0`;
@@ -928,8 +947,8 @@ export function executeRender({
       }
 
       // Transitions & Per-Clip Fades
-      // If clip has embedded audio, fade controls audio; if audio was extracted/muted, fade controls video from/to black.
-      const clipHasEmbeddedAudio = !muteOriginal && !mutedTrackIds.has(c.trackId) && !c.muted && !c.audioExtracted;
+      // If clip has embedded audio, fade controls audio; if audio was extracted/muted or absent, fade controls video from/to black.
+      const clipHasEmbeddedAudio = srcHasAudio && !muteOriginal && !mutedTrackIds.has(c.trackId) && !c.muted && !c.audioExtracted;
       if (c.fadeIn > 0 && scaledDur > c.fadeIn) {
         if (clipHasEmbeddedAudio) {
           aFilters += `,afade=t=in:st=0:d=${c.fadeIn}`;
@@ -958,17 +977,19 @@ export function executeRender({
       }
 
       // Per-Clip Audio Volume & Track Mute (supports Keyframes)
-      if (mutedTrackIds.has(c.trackId) || c.muted) {
-        aFilters += `,volume=0`;
-      } else if (c.keyframes?.volume?.length > 0) {
-        const volExpr = buildFfmpegPiecewiseExpr(c.keyframes.volume, c.volume ?? 1.0);
-        aFilters += `,volume='${volExpr}':eval=frame`;
-      } else if (c.volume !== undefined && c.volume !== 1.0) {
-        aFilters += `,volume=${c.volume}`;
+      if (srcHasAudio) {
+        if (mutedTrackIds.has(c.trackId) || c.muted) {
+          aFilters += `,volume=0`;
+        } else if (c.keyframes?.volume?.length > 0) {
+          const volExpr = buildFfmpegPiecewiseExpr(c.keyframes.volume, c.volume ?? 1.0);
+          aFilters += `,volume='${volExpr}':eval=frame`;
+        } else if (c.volume !== undefined && c.volume !== 1.0) {
+          aFilters += `,volume=${c.volume}`;
+        }
       }
 
       filterParts.push(`[${vSrc}:v]${vFilters}[${vLabel}]`);
-      if (isImgSrc) {
+      if (!srcHasAudio) {
         filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
       } else {
         filterParts.push(`[${vSrc}:a]${aFilters}[${aLabel}]`);

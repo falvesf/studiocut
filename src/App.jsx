@@ -55,6 +55,7 @@ export default function App() {
   // Multi-clip Editing State (Starts clean and empty, like CapCut Desktop)
   const [clips, setClips] = useState([]);
   const [selectedClipId, setSelectedClipId] = useState(null);
+  const [selectedClipIds, setSelectedClipIds] = useState([]);
 
   // Aspect Ratio & Layout
   const [targetAspect, setTargetAspect] = useState('auto'); // 'auto' | '9:16' | '16:9' | '1:1' | '4:5'
@@ -1435,6 +1436,7 @@ export default function App() {
                 clips={clips}
                 setClips={setClips}
                 selectedClipId={selectedClipId}
+                selectedClipIds={selectedClipIds}
                 currentTime={currentTime}
                 setCurrentTime={setCurrentTime}
                 videoInfo={videoInfo}
@@ -1460,6 +1462,7 @@ export default function App() {
                 clips={clips}
                 setClips={setClips}
                 selectedClipId={selectedClipId}
+                selectedClipIds={selectedClipIds}
                 videoRef={videoRef}
               />
             )}
@@ -1492,6 +1495,7 @@ export default function App() {
                 clips={clips}
                 setClips={setClips}
                 selectedClipId={selectedClipId}
+                selectedClipIds={selectedClipIds}
               />
             )}
 
@@ -1506,6 +1510,7 @@ export default function App() {
                 clips={clips}
                 setClips={setClips}
                 selectedClipId={selectedClipId}
+                selectedClipIds={selectedClipIds}
               />
             )}
 
@@ -1532,6 +1537,7 @@ export default function App() {
                 clips={clips}
                 setClips={setClips}
                 selectedClipId={selectedClipId}
+                selectedClipIds={selectedClipIds}
                 setCurrentTime={setCurrentTime}
                 videoRef={videoRef}
               />
@@ -1549,6 +1555,8 @@ export default function App() {
         setClips={setClips}
         selectedClipId={selectedClipId}
         setSelectedClipId={handleSelectClip}
+        selectedClipIds={selectedClipIds}
+        setSelectedClipIds={setSelectedClipIds}
         tracks={tracks}
         setTracks={setTracks}
         subtitles={subtitles}

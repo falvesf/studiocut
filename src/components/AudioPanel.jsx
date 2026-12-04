@@ -30,7 +30,8 @@ export default function AudioPanel({
   videoPath,
   clips = [],
   setClips = () => {},
-  selectedClipId = null
+  selectedClipId = null,
+  selectedClipIds = []
 }) {
   const fileInputRef = useRef(null);
   const { showAlert } = useDialog();
@@ -104,8 +105,10 @@ export default function AudioPanel({
   };
 
   const updateSelectedClip = (fields) => {
-    if (selectedClip) {
-      setClips(prev => prev.map(c => c.id === selectedClip.id ? { ...c, ...fields } : c));
+    const targetIds = selectedClipIds.length > 0 ? selectedClipIds : (selectedClip ? [selectedClip.id] : []);
+    if (targetIds.length > 0) {
+      const idSet = new Set(targetIds);
+      setClips(prev => prev.map(c => idSet.has(c.id) ? { ...c, ...fields } : c));
     }
   };
 

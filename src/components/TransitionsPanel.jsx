@@ -7,6 +7,7 @@ export default function TransitionsPanel({
   clips = [],
   setClips = () => {},
   selectedClipId = null,
+  selectedClipIds = [],
   transitions = { fadeIn: 0, fadeOut: 0 },
   setTransitions = () => {},
   duration = 0,
@@ -34,9 +35,12 @@ export default function TransitionsPanel({
   const currentTransition = selectedClip?.transitionToNext || 'none';
   const currentTransitionDur = Math.min(maxTransitionDur, selectedClip?.transitionDuration ?? Math.min(0.5, maxTransitionDur));
 
+  const targetClipIds = selectedClipIds.length > 0 ? selectedClipIds : (selectedClip ? [selectedClip.id] : []);
+
   const updateClipFade = (fields) => {
-    if (selectedClip) {
-      setClips(prev => prev.map(c => c.id === selectedClip.id ? { ...c, ...fields } : c));
+    if (targetClipIds.length > 0) {
+      const idSet = new Set(targetClipIds);
+      setClips(prev => prev.map(c => idSet.has(c.id) ? { ...c, ...fields } : c));
     }
   };
 
@@ -56,9 +60,10 @@ export default function TransitionsPanel({
   };
 
   const applyTransitionToSelected = (trId) => {
-    if (!selectedClip) return;
-    const nextDur = Math.min(maxTransitionDur, selectedClip.transitionDuration ?? currentTransitionDur);
-    setClips(prev => prev.map(c => c.id === selectedClip.id ? {
+    if (targetClipIds.length === 0) return;
+    const idSet = new Set(targetClipIds);
+    const nextDur = Math.min(maxTransitionDur, selectedClip?.transitionDuration ?? currentTransitionDur);
+    setClips(prev => prev.map(c => idSet.has(c.id) ? {
       ...c,
       transitionToNext: trId,
       transitionDuration: nextDur
@@ -70,8 +75,9 @@ export default function TransitionsPanel({
 
   const applyTransitionDuration = (durVal) => {
     const parsed = Math.min(maxTransitionDur, Math.max(0.2, parseFloat(durVal)));
-    if (!selectedClip) return;
-    setClips(prev => prev.map(c => c.id === selectedClip.id ? { ...c, transitionDuration: parsed } : c));
+    if (targetClipIds.length === 0) return;
+    const idSet = new Set(targetClipIds);
+    setClips(prev => prev.map(c => idSet.has(c.id) ? { ...c, transitionDuration: parsed } : c));
   };
 
   const applyTransitionToAllCuts = () => {

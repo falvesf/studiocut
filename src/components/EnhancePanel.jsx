@@ -11,7 +11,8 @@ export default function EnhancePanel({
   currentTime,
   clips = [],
   setClips = () => {},
-  selectedClipId = null
+  selectedClipId = null,
+  selectedClipIds = []
 }) {
   const { showAlert } = useDialog();
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
@@ -20,6 +21,7 @@ export default function EnhancePanel({
 
   const selectedClipIndex = clips.findIndex(c => c.id === selectedClipId);
   const selectedClip = clips[selectedClipIndex] || clips[0];
+  const targetClipIds = selectedClipIds.length > 0 ? selectedClipIds : (selectedClip ? [selectedClip.id] : []);
 
   const presets = [
     {
@@ -83,8 +85,9 @@ export default function EnhancePanel({
     : enhancement;
 
   const handleSelectPreset = (presetId) => {
-    if (applyScope === 'selected' && selectedClip) {
-      setClips(prev => prev.map(c => c.id === selectedClip.id ? { ...c, enhancement: presetId } : c));
+    if (applyScope === 'selected' && targetClipIds.length > 0) {
+      const idSet = new Set(targetClipIds);
+      setClips(prev => prev.map(c => idSet.has(c.id) ? { ...c, enhancement: presetId } : c));
     } else {
       setEnhancement(presetId);
       // Clear individual clip overrides when applying to all

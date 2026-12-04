@@ -5,10 +5,12 @@ export default function SpeedPanel({
   clips,
   setClips,
   selectedClipId,
+  selectedClipIds = [],
   videoRef
 }) {
   const selectedClipIndex = clips.findIndex(c => c.id === selectedClipId);
   const selectedClip = clips[selectedClipIndex] || clips[0];
+  const targetClipIds = selectedClipIds.length > 0 ? selectedClipIds : (selectedClip ? [selectedClip.id] : []);
 
   const currentSpeed = selectedClip?.speed || 1.0;
   const originalDuration = selectedClip ? (selectedClip.end - selectedClip.start) : 0;
@@ -18,8 +20,9 @@ export default function SpeedPanel({
 
   const setSpeed = (val) => {
     const spd = Math.max(0.2, Math.min(4.0, parseFloat(val) || 1.0));
-    if (selectedClip) {
-      setClips(prev => prev.map(c => c.id === selectedClip.id ? { ...c, speed: spd } : c));
+    if (targetClipIds.length > 0) {
+      const idSet = new Set(targetClipIds);
+      setClips(prev => prev.map(c => idSet.has(c.id) ? { ...c, speed: spd } : c));
     }
     if (videoRef.current) {
       videoRef.current.playbackRate = spd;
