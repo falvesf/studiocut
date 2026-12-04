@@ -920,7 +920,7 @@ export default function App() {
     }
   };
 
-  // Add video or image from Media Pool sequentially to the active/main track
+  // Add video or image from Media Pool at the playhead on the active/selected track
   const handleAddClipToTimeline = (mediaItem) => {
     const isProjectEmpty = !videoUrl || clips.length === 0 || (clips.length === 1 && clips[0].end === 0);
     const activeSelectedClip = clips.find(c => c.id === selectedClipId);
@@ -928,12 +928,9 @@ export default function App() {
       ? (activeSelectedClip.trackId || 'track_1')
       : 'track_1';
 
-    const maxEndOnTrack = clips
-      .filter(c => (c.trackId || 'track_1') === targetTrackId && c.end > 0)
-      .reduce((max, c) => Math.max(max, (c.timelineStart || 0) + (c.end - c.start) / (c.speed || 1.0)), 0);
-
     const isImage = mediaItem.type === 'image';
     const clipDur = isImage ? 5 : Math.max(0.5, Number(mediaItem.duration) || 5);
+    const insertAt = isProjectEmpty ? 0 : Math.max(0, Number(currentTime) || 0);
 
     const newClip = {
       id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -941,7 +938,7 @@ export default function App() {
       clipType: isImage ? 'image' : 'video',
       start: 0,
       end: clipDur,
-      timelineStart: isProjectEmpty ? 0 : maxEndOnTrack,
+      timelineStart: insertAt,
       videoUrl: mediaItem.url,
       videoPath: mediaItem.path,
       videoName: mediaItem.name,
@@ -973,9 +970,17 @@ export default function App() {
       setSelectedClipId(newClip.id);
       setCurrentTime(0);
     } else {
-      setClips(prev => [...prev.filter(c => c.end > 0), newClip]);
+      setClips(prev => {
+        const cleaned = prev.filter(c => c.end > 0).map(c => {
+          if ((c.trackId || 'track_1') === targetTrackId && (c.timelineStart || 0) >= insertAt - 0.05) {
+            return { ...c, timelineStart: (c.timelineStart || 0) + clipDur };
+          }
+          return c;
+        });
+        return [...cleaned, newClip];
+      });
       setSelectedClipId(newClip.id);
-      setCurrentTime(newClip.timelineStart);
+      setCurrentTime(insertAt);
     }
   };
 
@@ -1581,6 +1586,8 @@ export default function App() {
         canUndo={canUndo}
         canRedo={canRedo}
         pushHistorySnapshot={pushHistorySnapshot}
+        mediaList={mediaList}
+        setMediaList={setMediaList}
       />
 
       {/* Export Modal */}

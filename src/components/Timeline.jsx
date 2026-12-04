@@ -27,7 +27,11 @@ import {
   ZoomOut,
   Maximize2,
   Type,
-  Copy
+  Copy,
+  RefreshCw,
+  Clipboard,
+  Upload,
+  Magnet
 } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
 import { TRANSITIONS_CATALOG } from '../utils/transitionsCatalog.js';
@@ -151,7 +155,9 @@ export default function Timeline({
   redo = () => {},
   canUndo = false,
   canRedo = false,
-  pushHistorySnapshot = () => {}
+  pushHistorySnapshot = () => {},
+  mediaList = [],
+  setMediaList = () => {}
 }) {
   const containerRef = useRef(null);
   const { showAlert, showConfirm } = useDialog();
@@ -175,6 +181,23 @@ export default function Timeline({
   const [multiDurationInput, setMultiDurationInput] = useState('3');
   const [marqueeBox, setMarqueeBox] = useState(null);
   const isResizingTransition = useRef(false);
+  const [contextMenu, setContextMenu] = useState(null); // { x, y, clip }
+  const [replaceTargetClip, setReplaceTargetClip] = useState(null);
+  const [clipboardClips, setClipboardClips] = useState([]);
+  const [isReplacingUpload, setIsReplacingUpload] = useState(false);
+  const replaceFileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (ev) => { if (ev.key === 'Escape') setContextMenu(null); };
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [contextMenu]);
 
   // Keep multi-selection array synced when a clip is inserted or selected externally
   useEffect(() => {
@@ -629,7 +652,11 @@ export default function Timeline({
       }
     }
 
-    setSelectedClipIds([clip.id]);
+    const isGroupDrag = selectedClipIds.length > 1 && selectedClipIds.includes(clip.id);
+    const groupIds = isGroupDrag ? [...selectedClipIds] : [clip.id];
+    if (!isGroupDrag) {
+      setSelectedClipIds([clip.id]);
+    }
     setSelectedClipId(clip.id);
 
     const startX = e.clientX;
@@ -637,25 +664,37 @@ export default function Timeline({
     const origStart = clip.timelineStart || 0;
     const origTrackId = clip.trackId || 'track_1';
     const clipDur = clip.clipDur;
+    const groupMinOrigStart = isGroupDrag
+      ? Math.min(...clipsWithTimeline.filter(c => groupIds.includes(c.id)).map(c => c.timelineStart || 0))
+      : origStart;
     let moved = false;
 
     const pxPerSec = rect.width / timelineViewDuration;
+    const initialScrollLeft = trackAreaRef.current?.scrollLeft || 0;
+    let lastClientX = startX;
+    let lastClientY = startY;
+    let isDraggingClip = true;
+    let rafId = null;
 
     setDragClipState({
       clipId: clip.id,
+      groupIds,
       startX,
       startY,
       origStart,
       origTrackId,
       currentStart: origStart,
+      deltaSec: 0,
       currentTrackId: origTrackId,
       deltaY: 0,
       clipDur
     });
 
-    const onPointerMove = (moveEvent) => {
-      const deltaX = moveEvent.clientX - startX;
-      const deltaY = moveEvent.clientY - startY;
+    const updateDragAt = (clientX, clientY) => {
+      const currentScrollLeft = trackAreaRef.current?.scrollLeft || 0;
+      const scrollDelta = currentScrollLeft - initialScrollLeft;
+      const deltaX = (clientX - startX) + scrollDelta;
+      const deltaY = clientY - startY;
       if (!moved && Math.hypot(deltaX, deltaY) >= 4) moved = true;
       const deltaSec = deltaX / pxPerSec;
       let rawStart = Math.max(0, origStart + deltaSec);
@@ -667,19 +706,19 @@ export default function Timeline({
       if (trackElements.length > 0) {
         const topTrackRect = trackElements[0].getBoundingClientRect();
         // If cursor Y is above top track by more than 6px
-        if (moveEvent.clientY < topTrackRect.top - 2) {
+        if (clientY < topTrackRect.top - 2) {
           targetTrackId = '__new_track_above__';
         } else {
           // Check if cursor is still within the original track's height with a 12px margin
           const origEl = trackElements.find(el => el.getAttribute('data-track-id') === origTrackId);
           if (origEl) {
             const origR = origEl.getBoundingClientRect();
-            if (moveEvent.clientY >= origR.top - 8 && moveEvent.clientY <= origR.bottom + 8) {
+            if (clientY >= origR.top - 8 && clientY <= origR.bottom + 8) {
               targetTrackId = origTrackId;
             } else {
               for (const el of trackElements) {
                 const r = el.getBoundingClientRect();
-                if (moveEvent.clientY >= r.top && moveEvent.clientY <= r.bottom) {
+                if (clientY >= r.top && clientY <= r.bottom) {
                   targetTrackId = el.getAttribute('data-track-id');
                   break;
                 }
@@ -688,7 +727,7 @@ export default function Timeline({
           } else {
             for (const el of trackElements) {
               const r = el.getBoundingClientRect();
-              if (moveEvent.clientY >= r.top && moveEvent.clientY <= r.bottom) {
+              if (clientY >= r.top && clientY <= r.bottom) {
                 targetTrackId = el.getAttribute('data-track-id');
                 break;
               }
@@ -719,20 +758,63 @@ export default function Timeline({
       }
       setSnapGuideTime(guide);
 
+      let clampedDelta = snapped - origStart;
+      if (groupMinOrigStart + clampedDelta < 0) {
+        clampedDelta = -groupMinOrigStart;
+      }
+      const finalStart = isGroupDrag ? (origStart + clampedDelta) : snapped;
+
       setDragClipState({
         clipId: clip.id,
+        groupIds,
         startX,
         startY,
         origStart,
         origTrackId,
-        currentStart: snapped,
+        currentStart: finalStart,
+        deltaSec: clampedDelta,
         currentTrackId: targetTrackId,
         deltaY,
         clipDur
       });
     };
 
+    const autoScrollLoop = () => {
+      if (!isDraggingClip) return;
+      const scroller = trackAreaRef.current;
+      if (scroller) {
+        const sRect = scroller.getBoundingClientRect();
+        const edgeMargin = 65;
+        let scrollStep = 0;
+        if (lastClientX > sRect.right - edgeMargin) {
+          const intensity = Math.min(1, (lastClientX - (sRect.right - edgeMargin)) / edgeMargin);
+          scrollStep = Math.round(6 + intensity * 20);
+        } else if (lastClientX < sRect.left + edgeMargin) {
+          const intensity = Math.min(1, ((sRect.left + edgeMargin) - lastClientX) / edgeMargin);
+          scrollStep = -Math.round(6 + intensity * 20);
+        }
+        if (scrollStep !== 0) {
+          const prevScroll = scroller.scrollLeft;
+          scroller.scrollLeft = Math.max(0, prevScroll + scrollStep);
+          if (scroller.scrollLeft !== prevScroll) {
+            moved = true;
+            updateDragAt(lastClientX, lastClientY);
+          }
+        }
+      }
+      rafId = requestAnimationFrame(autoScrollLoop);
+    };
+    rafId = requestAnimationFrame(autoScrollLoop);
+
+    const onPointerMove = (moveEvent) => {
+      lastClientX = moveEvent.clientX;
+      lastClientY = moveEvent.clientY;
+      updateDragAt(lastClientX, lastClientY);
+    };
+
     const onPointerUp = () => {
+      isDraggingClip = false;
+      if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       setSnapGuideTime(null);
@@ -773,15 +855,77 @@ export default function Timeline({
             pushHistorySnapshot(updatedClips, updatedTracks || tracks, latest.clipId);
             return updatedClips;
           });
-        } else {
-          // Commit position to existing track
+        } else if (latest.groupIds && latest.groupIds.length > 1) {
+          // Move all selected clips together by deltaSec
+          const groupSet = new Set(latest.groupIds);
+          const shift = latest.deltaSec || 0;
           setClips(prev => {
+            const updatedClips = prev.map(c => {
+              if (!groupSet.has(c.id)) return c;
+              const nextStart = Math.max(0, Number(((c.timelineStart || 0) + shift).toFixed(3)));
+              return { ...c, timelineStart: nextStart };
+            });
+            pushHistorySnapshot(updatedClips, tracks, latest.clipId);
+            return updatedClips;
+          });
+        } else {
+          // Commit position to existing track, pushing overlapping clips forward (no overlap)
+          setClips(prev => {
+            const movedClip = prev.find(c => c.id === latest.clipId);
+            if (!movedClip) return prev;
+            const movedDur = Math.max(0.1, ((movedClip.end || 5) - (movedClip.start || 0)) / (movedClip.speed || 1.0));
+            let targetStart = Math.max(0, latest.currentStart);
+            const targetTrackId = latest.currentTrackId;
+
+            const othersOnTrack = prev
+              .filter(c => c.id !== latest.clipId && (c.trackId || 'track_1') === targetTrackId)
+              .sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0));
+
+            // If dropped onto the right half of an existing clip, snap right after it; if left half, insert before it
+            for (const oc of othersOnTrack) {
+              const ocStart = oc.timelineStart || 0;
+              const ocDur = Math.max(0.1, ((oc.end || 5) - (oc.start || 0)) / (oc.speed || 1.0));
+              const ocEnd = ocStart + ocDur;
+              if (targetStart > ocStart + 0.02 && targetStart < ocEnd - 0.02) {
+                if (targetStart > ocStart + ocDur * 0.5) {
+                  targetStart = ocEnd;
+                } else {
+                  targetStart = ocStart;
+                }
+                break;
+              }
+            }
+
+            const movedEnd = targetStart + movedDur;
+            const shiftedMap = new Map();
+            let cascadeCursor = movedEnd;
+
+            for (const oc of othersOnTrack) {
+              const ocStart = oc.timelineStart || 0;
+              const ocDur = Math.max(0.1, ((oc.end || 5) - (oc.start || 0)) / (oc.speed || 1.0));
+              const ocEnd = ocStart + ocDur;
+              if (ocEnd > targetStart + 0.02 && ocStart < movedEnd - 0.02) {
+                const nextStart = Math.max(ocStart, cascadeCursor);
+                shiftedMap.set(oc.id, Number(nextStart.toFixed(3)));
+                cascadeCursor = nextStart + ocDur;
+              } else if (ocStart >= targetStart - 0.02 && ocStart < cascadeCursor - 0.02) {
+                shiftedMap.set(oc.id, Number(cascadeCursor.toFixed(3)));
+                cascadeCursor = cascadeCursor + ocDur;
+              }
+            }
+
             const updatedClips = prev.map(c => {
               if (c.id === latest.clipId) {
                 return {
                   ...c,
-                  timelineStart: latest.currentStart,
-                  trackId: latest.currentTrackId
+                  timelineStart: Number(targetStart.toFixed(3)),
+                  trackId: targetTrackId
+                };
+              }
+              if (shiftedMap.has(c.id)) {
+                return {
+                  ...c,
+                  timelineStart: shiftedMap.get(c.id)
                 };
               }
               return c;
@@ -1218,6 +1362,52 @@ export default function Timeline({
     window.addEventListener('pointerup', onPointerUp);
   };
 
+  const isTrackMagnetic = (trackId) => {
+    const tr = tracks.find(t => t.id === (trackId || 'track_1'));
+    if (!tr) return (trackId || 'track_1') === 'track_1';
+    return tr.id === 'track_1' ? tr.magnetic !== false : tr.magnetic === true;
+  };
+
+  const toggleTrackMagnetic = (trackId) => {
+    setTracks(prev => prev.map(t => {
+      if (t.id !== trackId) return t;
+      const cur = t.id === 'track_1' ? t.magnetic !== false : t.magnetic === true;
+      return { ...t, magnetic: !cur };
+    }));
+  };
+
+  const removeClipsAndRipple = (allClips, idsToRemove) => {
+    const idSet = new Set(idsToRemove);
+    const removed = allClips.filter(c => idSet.has(c.id));
+    let remaining = allClips.filter(c => !idSet.has(c.id));
+
+    // Group removed clips by trackId for tracks that have Magnet (Auto-Ripple) enabled
+    const byTrack = new Map();
+    for (const rc of removed) {
+      const tid = rc.trackId || 'track_1';
+      if (!isTrackMagnetic(tid)) continue;
+      if (!byTrack.has(tid)) byTrack.set(tid, []);
+      const dur = Math.max(0.05, ((rc.end || 5) - (rc.start || 0)) / (rc.speed || 1.0));
+      byTrack.get(tid).push({ start: rc.timelineStart || 0, dur });
+    }
+
+    for (const [tid, intervals] of byTrack.entries()) {
+      // Process from right to left so multiple deletions cascade cleanly
+      intervals.sort((a, b) => b.start - a.start);
+      for (const iv of intervals) {
+        remaining = remaining.map(c => {
+          if ((c.trackId || 'track_1') !== tid) return c;
+          const cStart = c.timelineStart || 0;
+          if (cStart >= iv.start - 0.02) {
+            return { ...c, timelineStart: Math.max(0, Number((cStart - iv.dur).toFixed(3))) };
+          }
+          return c;
+        });
+      }
+    }
+    return remaining;
+  };
+
   // Delete active selection (subtitle, audio clip or video/logo clip)
   const handleDeleteActiveSelection = async (skipConfirm = false) => {
     if (selectedSubtitleId) {
@@ -1228,19 +1418,23 @@ export default function Timeline({
       await handleDeleteSelectedAudio(selectedAudioClipId, skipConfirm);
       return;
     }
-    if (!selectedClipId) return;
-    const targetClip = clips.find(c => c.id === selectedClipId);
+    const targetIds = selectedClipIds.length > 0 ? selectedClipIds : (selectedClipId ? [selectedClipId] : []);
+    if (targetIds.length === 0) return;
+    const targetClip = clips.find(c => c.id === (selectedClipId || targetIds[0]));
     if (!targetClip) return;
     if (!skipConfirm) {
       const confirmed = await showConfirm(
-        `Deseja realmente excluir o trecho "${targetClip?.videoName || 'Trecho'}"?`
+        targetIds.length > 1
+          ? `Deseja realmente excluir os ${targetIds.length} trechos selecionados?`
+          : `Deseja realmente excluir o trecho "${targetClip?.videoName || 'Trecho'}"?`
       );
       if (!confirmed) return;
     }
-    const newClips = clips.filter(c => c.id !== selectedClipId);
+    const newClips = removeClipsAndRipple(clips, targetIds);
     const nextSelectedId = newClips[0]?.id || null;
     setClips(newClips);
     setSelectedClipId(nextSelectedId);
+    setSelectedClipIds(nextSelectedId ? [nextSelectedId] : []);
     pushHistorySnapshot(newClips, tracks, nextSelectedId);
   };
 
@@ -1258,7 +1452,7 @@ export default function Timeline({
       );
       if (!confirmed) return;
     }
-    const newClips = clips.filter(c => c.id !== idToDelete);
+    const newClips = removeClipsAndRipple(clips, [idToDelete]);
     const nextSelectedId = selectedClipId === idToDelete ? (newClips[0]?.id || null) : selectedClipId;
     setClips(newClips);
     if (selectedClipId === idToDelete) {
@@ -1552,10 +1746,142 @@ export default function Timeline({
     }
   };
 
+  const handleCopyClips = (overrideIds = null) => {
+    const ids = overrideIds && overrideIds.length > 0
+      ? overrideIds
+      : (selectedClipIds.length > 0 ? selectedClipIds : (selectedClipId ? [selectedClipId] : []));
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const items = clipsWithTimeline
+      .filter(c => idSet.has(c.id))
+      .sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0))
+      .map(({ clipDur: _cd, timelineEnd: _te, ...rest }) => JSON.parse(JSON.stringify(rest)));
+    if (items.length > 0) setClipboardClips(items);
+  };
+
+  const handleCutClips = (overrideIds = null) => {
+    const ids = overrideIds && overrideIds.length > 0
+      ? overrideIds
+      : (selectedClipIds.length > 0 ? selectedClipIds : (selectedClipId ? [selectedClipId] : []));
+    if (ids.length === 0) return;
+    handleCopyClips(ids);
+    const nextClips = removeClipsAndRipple(clips, ids);
+    setClips(nextClips);
+    const nextSel = nextClips[0]?.id || null;
+    setSelectedClipId(nextSel);
+    setSelectedClipIds(nextSel ? [nextSel] : []);
+    pushHistorySnapshot(nextClips, tracks, nextSel);
+  };
+
+  const handlePasteClips = () => {
+    if (!clipboardClips || clipboardClips.length === 0) return;
+    const baseStart = clipboardClips[0].timelineStart || 0;
+    const insertAt = Math.max(0, Number(currentTime) || 0);
+    const activeClip = clips.find(c => c.id === selectedClipId);
+    const targetTrackId = activeClip?.trackId || clipboardClips[0].trackId || 'track_1';
+
+    const pasted = clipboardClips.map((c, idx) => {
+      const offset = (c.timelineStart || 0) - baseStart;
+      return {
+        ...JSON.parse(JSON.stringify(c)),
+        id: `paste_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+        trackId: clipboardClips.length === 1 ? targetTrackId : (c.trackId || targetTrackId),
+        timelineStart: Number((insertAt + offset).toFixed(3))
+      };
+    });
+
+    const nextClips = [...clips, ...pasted];
+    setClips(nextClips);
+    const newIds = pasted.map(p => p.id);
+    setSelectedClipId(newIds[0]);
+    setSelectedClipIds(newIds);
+    pushHistorySnapshot(nextClips, tracks, newIds[0]);
+  };
+
+  const applyReplaceClipMedia = (targetClip, mediaItem) => {
+    if (!targetClip || !mediaItem) return;
+    const isNewImg = mediaItem.type === 'image' || /\.(jpg|jpeg|png|webp|gif)$/i.test(mediaItem.name || mediaItem.path || '');
+    const curDur = Math.max(0.2, (targetClip.end || 5) - (targetClip.start || 0));
+    const newEnd = isNewImg
+      ? curDur
+      : Math.max(0.5, Number(mediaItem.duration) || curDur);
+
+    const nextClips = clips.map(c => {
+      if (c.id !== targetClip.id) return c;
+      return {
+        ...c,
+        clipType: isNewImg ? 'image' : 'video',
+        videoUrl: mediaItem.url,
+        videoPath: mediaItem.path,
+        videoName: mediaItem.name,
+        start: 0,
+        end: newEnd,
+        muted: isNewImg ? true : c.muted
+      };
+    });
+    setClips(nextClips);
+    setSelectedClipId(targetClip.id);
+    setSelectedClipIds([targetClip.id]);
+    pushHistorySnapshot(nextClips, tracks, targetClip.id);
+    setReplaceTargetClip(null);
+  };
+
+  const handleUploadReplacementFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !replaceTargetClip) return;
+    setIsReplacingUpload(true);
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const res = await fetch('/api/upload', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (data.success) {
+        const mediaItem = {
+          id: `media_${Date.now()}`,
+          name: data.originalName,
+          path: data.path,
+          url: data.url,
+          type: file.type.startsWith('image/') ? 'image' : 'video',
+          duration: data.info?.duration || 5
+        };
+        setMediaList(prev => [mediaItem, ...prev]);
+        applyReplaceClipMedia(replaceTargetClip, mediaItem);
+      } else {
+        showAlert('Erro ao enviar arquivo: ' + (data.error || 'Falha'));
+      }
+    } catch (err) {
+      showAlert('Erro ao enviar mídia substituta: ' + err.message);
+    } finally {
+      setIsReplacingUpload(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        if (selectedClipId || selectedClipIds.length > 0) {
+          e.preventDefault();
+          handleCopyClips();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') {
+        if (selectedClipId || selectedClipIds.length > 0) {
+          e.preventDefault();
+          handleCutClips();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        if (clipboardClips.length > 0) {
+          e.preventDefault();
+          handlePasteClips();
+        }
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
         if (selectedSubtitleId || selectedAudioClipId || selectedClipId) {
           e.preventDefault();
@@ -2010,6 +2336,7 @@ export default function Timeline({
             const isVisible = track.visible !== false;
             const isMuted = track.muted === true;
             const isLocked = track.locked === true;
+            const isMagnetic = isTrackMagnetic(track.id);
             const isDragTarget = dragClipState?.currentTrackId === track.id;
 
             return (
@@ -2065,6 +2392,17 @@ export default function Timeline({
                     title={isMuted ? 'Desmutar áudio da faixa' : 'Mutar áudio da faixa'}
                   >
                     {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => toggleTrackMagnetic(track.id)}
+                    className={`p-1 rounded transition cursor-pointer ${
+                      isMagnetic ? 'text-cyan-400 bg-cyan-950/50' : 'text-slate-600 hover:text-slate-300'
+                    }`}
+                    title={isMagnetic ? 'Ímã da Faixa ATIVO (ao excluir, junta os trechos seguintes automaticamente)' : 'Ímã da Faixa DESATIVADO (ao excluir, mantém o espaço em branco)'}
+                  >
+                    <Magnet className="w-3 h-3" />
                   </button>
 
                   {tracks.length > 1 && (
@@ -2377,8 +2715,13 @@ export default function Timeline({
                   )}
 
                   {trackClips.map((clip, idx) => {
-                    const isBeingDragged = dragClipState?.clipId === clip.id;
-                    const effectiveStart = isBeingDragged ? dragClipState.currentStart : (clip.timelineStart || 0);
+                    const isGroupMember = dragClipState?.groupIds?.includes(clip.id);
+                    const isBeingDragged = dragClipState?.clipId === clip.id || isGroupMember;
+                    const effectiveStart = isBeingDragged
+                      ? (dragClipState.clipId === clip.id
+                          ? dragClipState.currentStart
+                          : Math.max(0, (clip.timelineStart || 0) + (dragClipState.deltaSec || 0)))
+                      : (clip.timelineStart || 0);
 
                     const leftPercent = timelineViewDuration > 0 ? (effectiveStart / timelineViewDuration) * 100 : 0;
                     const widthPercent = timelineViewDuration > 0 ? (clip.clipDur / timelineViewDuration) * 100 : 100;
@@ -2405,6 +2748,19 @@ export default function Timeline({
                         <div
                           data-clip-id={clip.id}
                           onPointerDown={(e) => handleClipDragStart(e, clip)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!selectedClipIds.includes(clip.id)) {
+                              setSelectedClipIds([clip.id]);
+                            }
+                            setSelectedClipId(clip.id);
+                            const menuW = 230;
+                            const menuH = 240;
+                            const x = Math.min(e.clientX, window.innerWidth - menuW - 12);
+                            const y = Math.min(e.clientY, window.innerHeight - menuH - 12);
+                            setContextMenu({ x, y, clip });
+                          }}
                           className={`group absolute top-0 bottom-0 rounded-md flex items-center justify-between transition pointer-events-auto cursor-grab active:cursor-grabbing ${
                             isBeingDragged
                               ? 'bg-gradient-to-r from-cyan-600 via-indigo-600 to-cyan-600 border-2 border-cyan-300 shadow-2xl opacity-95 scale-[1.02]'
@@ -2840,6 +3196,179 @@ export default function Timeline({
           Cursor: <strong className="text-amber-400">{formatTime(currentTime)}</strong> / {formatTime(projectDuration)}
         </span>
       </div>
+
+      {/* Right-click Clip Context Menu */}
+      {contextMenu && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+          className="fixed z-50 w-56 bg-[#131826] border border-slate-700/90 rounded-xl shadow-2xl py-1.5 text-xs text-slate-200 backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const target = contextMenu.clip;
+              setContextMenu(null);
+              setReplaceTargetClip(target);
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-indigo-600/30 hover:text-white flex items-center gap-2.5 cursor-pointer font-semibold text-cyan-300"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Substituir Mídia...</span>
+          </button>
+
+          <div className="my-1 border-t border-slate-800" />
+
+          <button
+            type="button"
+            onClick={() => {
+              setContextMenu(null);
+              handleCloneActiveSelection();
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center justify-between cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5"><Copy className="w-3.5 h-3.5 text-slate-400" />Clonar</span>
+            <span className="text-[10px] font-mono text-slate-500">Ctrl+D</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const ids = selectedClipIds.length > 1 ? selectedClipIds : [contextMenu.clip.id];
+              setContextMenu(null);
+              handleCopyClips(ids);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center justify-between cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5"><Copy className="w-3.5 h-3.5 text-slate-400" />Copiar</span>
+            <span className="text-[10px] font-mono text-slate-500">Ctrl+C</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const ids = selectedClipIds.length > 1 ? selectedClipIds : [contextMenu.clip.id];
+              setContextMenu(null);
+              handleCutClips(ids);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center justify-between cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5"><Scissors className="w-3.5 h-3.5 text-slate-400" />Recortar</span>
+            <span className="text-[10px] font-mono text-slate-500">Ctrl+X</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={clipboardClips.length === 0}
+            onClick={() => {
+              setContextMenu(null);
+              handlePasteClips();
+            }}
+            className={`w-full px-3 py-1.5 text-left flex items-center justify-between ${
+              clipboardClips.length > 0 ? 'hover:bg-slate-800 cursor-pointer' : 'opacity-40 cursor-not-allowed'
+            }`}
+          >
+            <span className="flex items-center gap-2.5"><Clipboard className="w-3.5 h-3.5 text-slate-400" />Colar na Agulha</span>
+            <span className="text-[10px] font-mono text-slate-500">Ctrl+V</span>
+          </button>
+
+          <div className="my-1 border-t border-slate-800" />
+
+          <button
+            type="button"
+            onClick={() => {
+              setContextMenu(null);
+              handleDeleteActiveSelection(true);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-rose-950/60 text-rose-400 flex items-center justify-between cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5"><Trash2 className="w-3.5 h-3.5" />Excluir</span>
+            <span className="text-[10px] font-mono text-rose-500/70">Del</span>
+          </button>
+        </div>
+      )}
+
+      {/* Replace Media Modal (Preserves Scale, Blur, Borders, Transitions & Position) */}
+      {replaceTargetClip && (
+        <div
+          onClick={() => !isReplacingUpload && setReplaceTargetClip(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-[#141824] border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <RefreshCw className="w-4 h-4 text-cyan-400" />
+                  Substituir Mídia
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Mantém posição, escala, bordas, desfoque de fundo e transições de{' '}
+                  <strong className="text-slate-200">{replaceTargetClip.videoName || 'trecho'}</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplaceTargetClip(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 overflow-y-auto">
+              <input
+                ref={replaceFileInputRef}
+                type="file"
+                accept="video/*,image/*"
+                className="hidden"
+                onChange={handleUploadReplacementFile}
+              />
+              <button
+                type="button"
+                disabled={isReplacingUpload}
+                onClick={() => replaceFileInputRef.current?.click()}
+                className="w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-cyan-500/40 hover:border-cyan-400 bg-cyan-950/20 text-cyan-200 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Upload className="w-4 h-4" />
+                <span>{isReplacingUpload ? 'Enviando arquivo...' : 'Enviar Nova Foto/Vídeo do Computador'}</span>
+              </button>
+
+              {mediaList.filter(m => m.type === 'image' || m.type === 'video').length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-slate-400">Ou escolha uma mídia já carregada no projeto:</p>
+                  <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
+                    {mediaList
+                      .filter(m => m.type === 'image' || m.type === 'video')
+                      .map((m, i) => (
+                        <button
+                          key={m.id || i}
+                          type="button"
+                          onClick={() => applyReplaceClipMedia(replaceTargetClip, m)}
+                          className="p-2 rounded-lg bg-slate-900/90 hover:bg-indigo-950/60 border border-slate-800 hover:border-indigo-500/60 flex items-center gap-2 text-left cursor-pointer transition"
+                        >
+                          {m.type === 'image' ? (
+                            <img src={m.url} alt={m.name} className="w-10 h-10 object-cover rounded bg-black shrink-0" />
+                          ) : (
+                            <div className="w-10 h-10 rounded bg-slate-800 flex items-center justify-center shrink-0">
+                              <Film className="w-4 h-4 text-indigo-400" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-semibold text-slate-200 truncate">{m.name}</p>
+                            <p className="text-[9px] text-slate-500">{m.type === 'image' ? 'Foto' : 'Vídeo'}</p>
+                          </div>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
