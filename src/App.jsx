@@ -56,7 +56,18 @@ export default function App() {
   const [clips, setClips] = useState([]);
   const [selectedClipId, setSelectedClipId] = useState(null);
   const [selectedClipIds, setSelectedClipIds] = useState([]);
-  const [timelineHeight, setTimelineHeight] = useState(288);
+
+  const loadInitialUiPrefs = () => {
+    try {
+      const raw = localStorage.getItem('studiocut_ui_prefs_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  };
+  const initialUiPrefs = loadInitialUiPrefs();
+  const [timelineHeight, setTimelineHeight] = useState(() => Number(initialUiPrefs.timelineHeight) || 288);
+  const [zoomLevel, setZoomLevel] = useState(() => Number(initialUiPrefs.zoomLevel) || 1.0);
 
   // Aspect Ratio & Layout
   const [targetAspect, setTargetAspect] = useState('auto'); // 'auto' | '9:16' | '16:9' | '1:1' | '4:5'
@@ -116,7 +127,13 @@ export default function App() {
   const [silences, setSilences] = useState([]);
 
   // Active Tab
-  const [activeTab, setActiveTab] = useState('trim');
+  const [activeTab, setActiveTab] = useState(() => initialUiPrefs.activeTab || 'transform');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('studiocut_ui_prefs_v1', JSON.stringify({ timelineHeight, zoomLevel, activeTab }));
+    } catch {}
+  }, [timelineHeight, zoomLevel, activeTab]);
 
   // Project Save / Auto-Save Recovery State
   const [projectId, setProjectId] = useState(null);
@@ -398,7 +415,8 @@ export default function App() {
     transitions,
     subtitles,
     subtitleStyle,
-    silences
+    silences,
+    uiPrefs: { timelineHeight, zoomLevel, activeTab }
   });
 
   const applyProjectSnapshot = (data) => {
@@ -481,6 +499,11 @@ export default function App() {
     setSubtitles(nextSubtitles);
     setSubtitleStyle(nextSubtitleStyle);
     setSilences(nextSilences);
+    if (data.uiPrefs && typeof data.uiPrefs === 'object') {
+      if (data.uiPrefs.timelineHeight) setTimelineHeight(Number(data.uiPrefs.timelineHeight));
+      if (data.uiPrefs.zoomLevel) setZoomLevel(Number(data.uiPrefs.zoomLevel));
+      if (data.uiPrefs.activeTab) setActiveTab(data.uiPrefs.activeTab);
+    }
 
     resetHistory({
       tracks: Array.isArray(data.tracks) && data.tracks.length > 0 ? data.tracks : [{ id: 'track_1', name: 'Faixa 1', visible: true, muted: false, locked: false }],
@@ -1324,9 +1347,26 @@ export default function App() {
     setSelectedClipId(clipId);
     if (!clipId) return;
     const target = clips.find(c => c.id === clipId);
-    if (target && (target.shapeConfig || /^Objeto_(pill|rounded|rect|circle|star|triangle|arrow|gradient-banner)/i.test(target.videoName || ''))) {
+    if (!target) return;
+    if (target.layerRole === 'logo') {
+      setActiveTab('overlay');
+    } else if (target.shapeConfig || /^Objeto_(pill|rounded|rect|circle|star|triangle|arrow|gradient-banner)/i.test(target.videoName || '')) {
       setActiveTab('elements');
+    } else if (target.clipType === 'image' || /\.(jpg|jpeg|png|webp|gif)$/i.test(target.videoName || target.videoPath || '')) {
+      setActiveTab('transform');
+    } else if (!['transform', 'trim', 'speed', 'enhance'].includes(activeTab)) {
+      setActiveTab('transform');
     }
+  };
+
+  const handleSelectAudioClip = (audioId) => {
+    setSelectedAudioClipId(audioId);
+    if (audioId) setActiveTab('audio');
+  };
+
+  const handleSelectSubtitle = (subId) => {
+    setSelectedSubtitleId(subId);
+    if (subId) setActiveTab('subtitles');
   };
 
   const handleInsertElement = ({ url, path, name, scale = 35, shapeConfig = null }) => {
@@ -1370,17 +1410,15 @@ export default function App() {
     }
   };
 
+  const VIDEO_SUB_TABS = ['transform', 'trim', 'speed', 'enhance'];
+  const FX_SUB_TABS = ['transitions', 'elements', 'overlay'];
+
   const tabs = [
-    { id: 'media', label: 'Mídias', icon: FolderPlus, highlight: true },
-    { id: 'elements', label: 'Objetos', icon: Shapes },
-    { id: 'trim', label: 'Corte', icon: Scissors },
-    { id: 'transform', label: 'Escala & Borda', icon: ZoomIn },
-    { id: 'overlay', label: 'Logo/Selo', icon: ImageIcon },
-    { id: 'speed', label: 'Velocidade', icon: Gauge },
-    { id: 'audio', label: 'Áudio & Fade', icon: Volume2 },
-    { id: 'enhance', label: 'Melhorar', icon: Sparkles },
-    { id: 'subtitles', label: 'Legendas', icon: Subtitles },
-    { id: 'transitions', label: 'Transições', icon: Layers }
+    { id: 'media', label: 'Mídias', icon: FolderPlus, highlight: true, match: ['media'] },
+    { id: 'transform', label: 'Vídeo / Foto', icon: ZoomIn, match: VIDEO_SUB_TABS },
+    { id: 'audio', label: 'Áudio', icon: Volume2, match: ['audio'] },
+    { id: 'subtitles', label: 'Texto', icon: Subtitles, match: ['subtitles'] },
+    { id: 'transitions', label: 'Camadas & FX', icon: Layers, match: FX_SUB_TABS }
   ];
 
   const handleTimelineResizeStart = (e) => {
@@ -1453,7 +1491,7 @@ export default function App() {
           subtitles={subtitles}
           setSubtitles={setSubtitles}
           selectedSubtitleId={selectedSubtitleId}
-          setSelectedSubtitleId={setSelectedSubtitleId}
+          setSelectedSubtitleId={handleSelectSubtitle}
           subtitleStyle={subtitleStyle}
           setSubtitleStyle={setSubtitleStyle}
           muteOriginal={muteOriginal}
@@ -1473,40 +1511,24 @@ export default function App() {
           audioTracks={audioTracks}
           audioTrack={audioTrack}
           audioVolume={audioVolume}
-          setSelectedAudioClipId={setSelectedAudioClipId}
+          setSelectedAudioClipId={handleSelectAudioClip}
           transitions={transitions}
         />
 
         {/* Right Sidebar: Tools & Tabs */}
         <div className="w-84 md:w-96 lg:w-[420px] border-l border-slate-800 bg-[#121522] flex flex-col z-10 shrink-0">
-          {/* Navigation Tabs (Smooth scrollbar, clean icons) */}
-          <div className="flex border-b border-slate-800 bg-[#0f121d] overflow-x-auto no-scrollbar">
+          {/* Navigation Tabs (CapCut-style 5 main categories) */}
+          <div className="flex border-b border-slate-800 bg-[#0f121d]">
             {tabs.map((tab) => {
               const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              const handleTimelineResizeStart = (e) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const origH = timelineHeight;
-    const maxH = Math.max(320, Math.round(window.innerHeight * 0.65));
-
-    const onMove = (ev) => {
-      const delta = startY - ev.clientY;
-      setTimelineHeight(Math.max(170, Math.min(maxH, origH + delta)));
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  return (
+              const isActive = tab.match ? tab.match.includes(activeTab) : activeTab === tab.id;
+              return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex-1 min-w-[50px] py-2.5 px-0.5 flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition border-b-2 cursor-pointer ${
+                  onClick={() => {
+                    if (!isActive) setActiveTab(tab.id);
+                  }}
+                  className={`flex-1 min-w-[60px] py-2.5 px-1 flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition border-b-2 cursor-pointer ${
                     isActive
                       ? 'border-indigo-500 text-indigo-400 bg-indigo-500/10'
                       : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
@@ -1519,6 +1541,65 @@ export default function App() {
               );
             })}
           </div>
+
+          {/* Sub-Tabs for Vídeo / Foto */}
+          {VIDEO_SUB_TABS.includes(activeTab) && (
+            <div className="flex items-center gap-1 px-3 py-2 border-b border-slate-800/80 bg-[#0c0f19] shrink-0">
+              {[
+                { id: 'transform', label: 'Escala & Borda', icon: ZoomIn },
+                { id: 'trim', label: 'Corte', icon: Scissors },
+                { id: 'speed', label: 'Velocidade', icon: Gauge },
+                { id: 'enhance', label: 'Melhorar / IA', icon: Sparkles }
+              ].map(sub => {
+                const SubIcon = sub.icon;
+                const active = activeTab === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setActiveTab(sub.id)}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer border ${
+                      active
+                        ? 'bg-indigo-600/25 border-indigo-500/60 text-indigo-300 shadow-sm'
+                        : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <SubIcon className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{sub.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Sub-Tabs for Camadas & FX */}
+          {FX_SUB_TABS.includes(activeTab) && (
+            <div className="flex items-center gap-1 px-3 py-2 border-b border-slate-800/80 bg-[#0c0f19] shrink-0">
+              {[
+                { id: 'transitions', label: 'Transições', icon: Layers },
+                { id: 'elements', label: 'Objetos', icon: Shapes },
+                { id: 'overlay', label: 'Logo / Marca', icon: ImageIcon }
+              ].map(sub => {
+                const SubIcon = sub.icon;
+                const active = activeTab === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setActiveTab(sub.id)}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer border ${
+                      active
+                        ? 'bg-indigo-600/25 border-indigo-500/60 text-indigo-300 shadow-sm'
+                        : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <SubIcon className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{sub.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Tab Content Panels */}
           <div className="flex-1 p-4 overflow-y-auto">
@@ -1705,7 +1786,7 @@ export default function App() {
         subtitles={subtitles}
         setSubtitles={setSubtitles}
         selectedSubtitleId={selectedSubtitleId}
-        setSelectedSubtitleId={setSelectedSubtitleId}
+        setSelectedSubtitleId={handleSelectSubtitle}
         silences={silences}
         videoRef={videoRef}
         audioTrack={audioTrack}
@@ -1715,7 +1796,7 @@ export default function App() {
         audioClips={audioClips}
         setAudioClips={setAudioClips}
         selectedAudioClipId={selectedAudioClipId}
-        setSelectedAudioClipId={setSelectedAudioClipId}
+        setSelectedAudioClipId={handleSelectAudioClip}
         setActiveTab={setActiveTab}
         onImportToTrack={handleImportForTrack}
         onImportToAudioTrack={handleImportForAudioTrack}
@@ -1728,6 +1809,8 @@ export default function App() {
         setMediaList={setMediaList}
         transitions={transitions}
         setTransitions={setTransitions}
+        zoomLevel={zoomLevel}
+        setZoomLevel={setZoomLevel}
       />
 
       {/* Export Modal */}

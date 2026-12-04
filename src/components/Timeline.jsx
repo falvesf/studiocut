@@ -160,7 +160,9 @@ export default function Timeline({
   setMediaList = () => {},
   timelineHeight = 288,
   transitions = { fadeIn: 0, fadeOut: 0 },
-  setTransitions = () => {}
+  setTransitions = () => {},
+  zoomLevel: propZoomLevel,
+  setZoomLevel: propSetZoomLevel
 }) {
   const containerRef = useRef(null);
   const { showAlert, showConfirm } = useDialog();
@@ -171,8 +173,10 @@ export default function Timeline({
   const isDraggingScrubber = useRef(false);
   const isDraggingTrim = useRef(null); // { clipId, edge: 'left' | 'right' }
 
-  // CapCut Zoom Level (0.5x to 6.0x, default 1.0x fit)
-  const [zoomLevel, setZoomLevel] = useState(1.0);
+  // CapCut Zoom Level (0.5x to 25.0x, default 1.0x fit)
+  const [localZoomLevel, setLocalZoomLevel] = useState(1.0);
+  const zoomLevel = propZoomLevel !== undefined ? propZoomLevel : localZoomLevel;
+  const setZoomLevel = propSetZoomLevel || setLocalZoomLevel;
 
   // Drag & Drop State for moving clips in time and across tracks
   const [dragClipState, setDragClipState] = useState(null); // { clipId, startX, startY, origStart, origTrackId, currentStart, currentTrackId, deltaY, clipDur }
