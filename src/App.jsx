@@ -56,6 +56,7 @@ export default function App() {
   const [clips, setClips] = useState([]);
   const [selectedClipId, setSelectedClipId] = useState(null);
   const [selectedClipIds, setSelectedClipIds] = useState([]);
+  const [timelineHeight, setTimelineHeight] = useState(288);
 
   // Aspect Ratio & Layout
   const [targetAspect, setTargetAspect] = useState('auto'); // 'auto' | '9:16' | '16:9' | '1:1' | '4:5'
@@ -320,7 +321,25 @@ export default function App() {
         commitUndoState(latestUndoStateRef.current);
       }
     }, 220);
-    return () => {
+    const handleTimelineResizeStart = (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const origH = timelineHeight;
+    const maxH = Math.max(320, Math.round(window.innerHeight * 0.65));
+
+    const onMove = (ev) => {
+      const delta = startY - ev.clientY;
+      setTimelineHeight(Math.max(170, Math.min(maxH, origH + delta)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return () => {
       if (undoDebounceRef.current) {
         clearTimeout(undoDebounceRef.current);
         undoDebounceRef.current = null;
@@ -594,7 +613,25 @@ export default function App() {
 
       hasRestoredRef.current = true;
     })();
-    return () => {
+    const handleTimelineResizeStart = (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const origH = timelineHeight;
+    const maxH = Math.max(320, Math.round(window.innerHeight * 0.65));
+
+    const onMove = (ev) => {
+      const delta = startY - ev.clientY;
+      setTimelineHeight(Math.max(170, Math.min(maxH, origH + delta)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return () => {
       cancelled = true;
     };
   }, []);
@@ -640,7 +677,25 @@ export default function App() {
       }
     }, 800);
 
-    return () => clearTimeout(timer);
+    const handleTimelineResizeStart = (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const origH = timelineHeight;
+    const maxH = Math.max(320, Math.round(window.innerHeight * 0.65));
+
+    const onMove = (ev) => {
+      const delta = startY - ev.clientY;
+      setTimelineHeight(Math.max(170, Math.min(maxH, origH + delta)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return () => clearTimeout(timer);
   }, [
     projectId,
     projectName,
@@ -693,7 +748,25 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+    const handleTimelineResizeStart = (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const origH = timelineHeight;
+    const maxH = Math.max(320, Math.round(window.innerHeight * 0.65));
+
+    const onMove = (ev) => {
+      const delta = startY - ev.clientY;
+      setTimelineHeight(Math.max(170, Math.min(maxH, origH + delta)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [projectId, projectName]);
 
   // Calculate total timeline duration across ALL tracks (video, audio, text)
@@ -704,7 +777,25 @@ export default function App() {
     const maxAudioEnd = audioClips.length > 0
       ? Math.max(...audioClips.map(ac => {
           const aDur = Math.max(0.1, ((ac.end || ac.duration || 0) - (ac.start || 0)) / (ac.speed || 1.0));
-          return (ac.timelineStart || 0) + aDur;
+          const handleTimelineResizeStart = (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const origH = timelineHeight;
+    const maxH = Math.max(320, Math.round(window.innerHeight * 0.65));
+
+    const onMove = (ev) => {
+      const delta = startY - ev.clientY;
+      setTimelineHeight(Math.max(170, Math.min(maxH, origH + delta)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return (ac.timelineStart || 0) + aDur;
         }))
       : 0;
     const maxSubEnd = subtitles.length > 0
@@ -1292,6 +1383,24 @@ export default function App() {
     { id: 'transitions', label: 'Transições', icon: Layers }
   ];
 
+  const handleTimelineResizeStart = (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const origH = timelineHeight;
+    const maxH = Math.max(320, Math.round(window.innerHeight * 0.65));
+
+    const onMove = (ev) => {
+      const delta = startY - ev.clientY;
+      setTimelineHeight(Math.max(170, Math.min(maxH, origH + delta)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   return (
     <div className="flex flex-col h-screen w-screen bg-[#0d0f17] text-slate-100 overflow-hidden select-none">
       {/* Top Header */}
@@ -1365,6 +1474,7 @@ export default function App() {
           audioTrack={audioTrack}
           audioVolume={audioVolume}
           setSelectedAudioClipId={setSelectedAudioClipId}
+          transitions={transitions}
         />
 
         {/* Right Sidebar: Tools & Tabs */}
@@ -1374,7 +1484,25 @@ export default function App() {
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
-              return (
+              const handleTimelineResizeStart = (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const origH = timelineHeight;
+    const maxH = Math.max(320, Math.round(window.innerHeight * 0.65));
+
+    const onMove = (ev) => {
+      const delta = startY - ev.clientY;
+      setTimelineHeight(Math.max(170, Math.min(maxH, origH + delta)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
@@ -1551,8 +1679,18 @@ export default function App() {
         </div>
       </div>
 
+      {/* Resizable Divider between Top Area (Player/Inspector) and Bottom Timeline */}
+      <div
+        onPointerDown={handleTimelineResizeStart}
+        className="h-2 cursor-ns-resize bg-[#0b0e17] hover:bg-indigo-600/35 border-t border-slate-800 flex items-center justify-center shrink-0 transition group select-none z-30"
+        title="Arraste para cima ou para baixo para redimensionar a linha do tempo"
+      >
+        <div className="w-12 h-1 rounded-full bg-slate-700 group-hover:bg-indigo-400 transition" />
+      </div>
+
       {/* Bottom Timeline with Smooth Scrubbing & Dynamic Multi-Layer Tracks */}
       <Timeline
+        timelineHeight={timelineHeight}
         duration={duration}
         currentTime={currentTime}
         setCurrentTime={setCurrentTime}
@@ -1588,6 +1726,8 @@ export default function App() {
         pushHistorySnapshot={pushHistorySnapshot}
         mediaList={mediaList}
         setMediaList={setMediaList}
+        transitions={transitions}
+        setTransitions={setTransitions}
       />
 
       {/* Export Modal */}

@@ -389,7 +389,8 @@ export default function Player({
   audioTracks = [{ id: 'atrack_1', name: 'Áudio 1', muted: false, locked: false }],
   audioTrack = null,
   audioVolume = 1.0,
-  setSelectedAudioClipId = () => {}
+  setSelectedAudioClipId = () => {},
+  transitions = { fadeIn: 0, fadeOut: 0 }
 }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
@@ -1343,6 +1344,31 @@ export default function Player({
                     style={{ backgroundColor: trFlashColor, opacity: trFlashOpacity }}
                   />
                 )}
+
+                {/* Live End-of-Video Outro Transition Preview */}
+                {(() => {
+                  const outroFx = transitions?.outroEffect || 'none';
+                  const outroDur = Math.max(0.2, Number(transitions?.outroDuration) || 1.5);
+                  if (outroFx === 'none' || duration <= 0) return null;
+                  const outroStart = Math.max(0, duration - outroDur);
+                  if (currentTime < outroStart) return null;
+                  const p = Math.min(1, Math.max(0, (currentTime - outroStart) / outroDur));
+                  if (outroFx === 'fade_white') {
+                    return <div className="absolute inset-0 z-35 pointer-events-none bg-white" style={{ opacity: p }} />;
+                  }
+                  if (outroFx === 'vignette_close') {
+                    return (
+                      <div
+                        className="absolute inset-0 z-35 pointer-events-none"
+                        style={{
+                          background: `radial-gradient(circle, rgba(0,0,0,${(p * 0.85).toFixed(3)}) ${(1 - p) * 65}%, rgba(0,0,0,1) ${(1 - p) * 95}%)`,
+                          opacity: Math.min(1, p * 1.15)
+                        }}
+                      />
+                    );
+                  }
+                  return <div className="absolute inset-0 z-35 pointer-events-none bg-black" style={{ opacity: p }} />;
+                })()}
 
                 {/* If current track is hidden, show overlay placeholder */}
                 {!isCurrentTrackVisible && (

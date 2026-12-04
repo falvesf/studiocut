@@ -879,6 +879,14 @@ export function executeRender({
       return '';
     };
 
+    const VALID_XFADES_SET = new Set([
+      'fade', 'fadeblack', 'fadewhite', 'dissolve',
+      'slideleft', 'slideright', 'slideup', 'slidedown', 'smoothleft', 'smoothright',
+      'wipeleft', 'wiperight', 'wipeup', 'wipedown', 'horzopen', 'vertopen',
+      'circleopen', 'circleclose', 'zoomin', 'radial', 'pixelize', 'diagtl'
+    ]);
+    const projectHasXfade = activeClips.length > 1 && activeClips.slice(0, -1).some(cl => VALID_XFADES_SET.has(cl.transitionToNext));
+
     activeClips.forEach((c, idx) => {
       const srcPath = c.videoPath || inputVideo;
       const vSrc = videoInputMap[srcPath] || 0;
@@ -937,7 +945,8 @@ export function executeRender({
         fgChain += `,setsar=1`;
         filterParts.push(`[${fgSub}_in]${fgChain}[${fgSub}]`);
 
-        filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'[${vLabel}]`);
+        const xfadeSync = projectHasXfade ? ',fps=30,settb=AVTB' : '';
+        filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'${xfadeSync}[${vLabel}]`);
 
         if (!srcHasAudio) {
           filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
@@ -1013,7 +1022,7 @@ export function executeRender({
       ]);
       const hasAnyXfade = activeClips.length > 1 && activeClips.slice(0, -1).some(cl => VALID_XFADES.has(cl.transitionToNext));
       if (hasAnyXfade) {
-        vFilters += `,settb=AVTB,fps=30`;
+        vFilters += `,fps=30,settb=AVTB`;
       }
 
       // Per-Clip Audio Volume & Track Mute (supports Keyframes)
@@ -1266,6 +1275,25 @@ export function executeRender({
 
       filterParts.push(`[${currentVTarget}][logoScaled]overlay=${overlayPos}[vWithLogo]`);
       currentVTarget = 'vWithLogo';
+    }
+
+    // End-of-Video Outro Transition (applies to full composited video including logos & overlays)
+    const outroEffect = transitions?.outroEffect || 'none';
+    const outroDur = Math.max(0.2, Number(transitions?.outroDuration) || 1.5);
+    if (outroEffect !== 'none' && effectiveDuration > outroDur) {
+      const outroStart = Math.max(0, effectiveDuration - outroDur);
+      let outroFilter = '';
+      if (outroEffect === 'fade_white') {
+        outroFilter = `fade=t=out:st=${outroStart.toFixed(3)}:d=${outroDur.toFixed(3)}:color=white`;
+      } else if (outroEffect === 'vignette_close') {
+        outroFilter = `vignette=angle='if(gte(t,${outroStart.toFixed(3)}),PI/5+(t-${outroStart.toFixed(3)})/${outroDur.toFixed(3)}*PI/2,0)':eval=frame,fade=t=out:st=${outroStart.toFixed(3)}:d=${outroDur.toFixed(3)}:color=black`;
+      } else if (outroEffect === 'zoom_out') {
+        outroFilter = `fade=t=out:st=${outroStart.toFixed(3)}:d=${outroDur.toFixed(3)}:color=black`;
+      } else {
+        outroFilter = `fade=t=out:st=${outroStart.toFixed(3)}:d=${outroDur.toFixed(3)}:color=black`;
+      }
+      filterParts.push(`[${currentVTarget}]${outroFilter}[vOutro]`);
+      currentVTarget = 'vOutro';
     }
 
     // Audio Pipeline

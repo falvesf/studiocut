@@ -265,6 +265,72 @@ export default function TransitionsPanel({
             Aplicar este Fade em Todos os Trechos
           </button>
         )}
+
+        {/* End-of-Video Outro Transition */}
+        <div className="p-3 bg-gradient-to-br from-amber-950/30 to-slate-900/90 border border-amber-500/35 rounded-xl space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-amber-200 flex items-center gap-1.5 text-[11px]">
+              <Moon className="w-3.5 h-3.5 text-amber-400" />
+              Transição de Fim de Vídeo (Encerramento)
+            </span>
+            <span className="font-mono text-amber-300 font-bold text-[10px]">
+              {(transitions?.outroEffect && transitions.outroEffect !== 'none')
+                ? `${Number(transitions.outroDuration ?? 1.5).toFixed(1)}s`
+                : 'Desativado'}
+            </span>
+          </div>
+          <p className="text-[10px] text-slate-400 leading-relaxed">
+            Aplica um efeito cinematográfico de saída nos segundos finais do vídeo completo (incluindo logos e camadas).
+          </p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {[
+              { id: 'none', label: 'Nenhuma' },
+              { id: 'fade_black', label: '🌑 Fade Out Preto' },
+              { id: 'fade_white', label: '☀️ Fade Out Branco' },
+              { id: 'zoom_out', label: '🔍 Zoom Out + Fade' },
+              { id: 'vignette_close', label: '🎬 Fechamento Cinema' }
+            ].map(opt => {
+              const isSel = (transitions?.outroEffect || 'none') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTransitions(prev => ({
+                    ...prev,
+                    outroEffect: opt.id,
+                    outroDuration: prev?.outroDuration ?? 1.5
+                  }))}
+                  className={`py-1.5 px-2 rounded-lg text-[10px] font-semibold border cursor-pointer transition text-left ${
+                    isSel
+                      ? 'bg-amber-500 text-slate-950 border-amber-300 font-bold'
+                      : 'bg-slate-800/90 text-slate-300 border-slate-700 hover:bg-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          {(transitions?.outroEffect && transitions.outroEffect !== 'none') && (
+            <div className="space-y-1 pt-1 border-t border-slate-800/80">
+              <div className="flex justify-between text-[10px] text-slate-300">
+                <span>Duração do Encerramento</span>
+                <span className="font-mono text-amber-300 font-bold">
+                  {Number(transitions?.outroDuration ?? 1.5).toFixed(1)}s
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0.3"
+                max="5.0"
+                step="0.1"
+                value={Number(transitions?.outroDuration ?? 1.5)}
+                onChange={(e) => setTransitions(prev => ({ ...prev, outroDuration: parseFloat(e.target.value) }))}
+                className="w-full accent-amber-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+              />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
