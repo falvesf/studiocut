@@ -1586,7 +1586,11 @@ export default function App() {
       {/* Export Modal */}
       <ExportModal
         isOpen={isExportOpen}
-        onClose={() => setIsExportOpen(false)}
+        onClose={() => {
+          setIsExportOpen(false);
+          if (!isRendering) setRenderedResult(null);
+        }}
+        onResetResult={() => setRenderedResult(null)}
         onStartRender={startRender}
         isRendering={isRendering}
         renderProgress={renderProgress}

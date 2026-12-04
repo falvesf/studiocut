@@ -499,8 +499,10 @@ export function generateAssContent(subtitles, style = {}, playResW = 1920, playR
     const animSec = Number(s.animDuration ?? 0.25);
     const styleName = `CapCutStyle_${sIdx}`;
 
+    const assFontSize = Math.round(fontSize * 2.55 * 10) / 10;
+    const assSpacing = Math.max(0.5, Math.round(assFontSize * 0.04 * 10) / 10);
     styleLines.push(
-      `Style: ${styleName},${fontFamily},${fontSize * 2.2},${primaryColor},&H000000FF,${outlineColor},${backColor},${bold},0,0,0,100,100,0,0,${borderStyle},${outline * 2},${shadow * 2},5,50,50,50,1`
+      `Style: ${styleName},${fontFamily},${assFontSize},${primaryColor},&H000000FF,${outlineColor},${backColor},${bold},0,0,0,100,100,${assSpacing},0,${borderStyle},${outline * 2},${shadow * 2},5,50,50,50,1`
     );
 
     const rawText = (s.uppercase ?? true) ? (sub.text || '').toUpperCase() : (sub.text || '');
@@ -731,20 +733,27 @@ export function executeRender({
       videoInputMap[v] = idx;
     });
 
-    // Probe each unique video input to know whether it actually has an audio stream
+    // Probe each unique video input to know dimensions & whether it actually has an audio stream
     const videoHasAudioMap = {};
+    const videoInfoMap = {};
     await Promise.all(uniqueVideos.map(async (v) => {
       if (isImageFile(v)) {
         videoHasAudioMap[v] = false;
         return;
       }
       try {
-        const info = await probeVideo(v);
+        const info = await probeMedia(v);
         videoHasAudioMap[v] = !!info.hasAudio;
+        videoInfoMap[v] = info;
       } catch (e) {
         videoHasAudioMap[v] = false;
       }
     }));
+
+    const firstVideoClip = activeClips.find(c => !isImageFile(c.videoPath || inputVideo));
+    const firstVideoInfo = firstVideoClip ? videoInfoMap[firstVideoClip.videoPath || inputVideo] : null;
+    const baseW = firstVideoInfo?.width > 0 ? firstVideoInfo.width : 1920;
+    const baseH = firstVideoInfo?.height > 0 ? firstVideoInfo.height : 1080;
 
     let nextInputIdx = uniqueVideos.length;
 
@@ -837,12 +846,15 @@ export function executeRender({
       canvasW = 1080; canvasH = 1350;
     }
 
+    const refW = canvasW > 0 ? canvasW : baseW;
+    const refH = canvasH > 0 ? canvasH : baseH;
+
     let tempAssFile = null;
     if (subtitles && subtitles.length > 0) {
       tempAssFile = path.join(path.dirname(outputVideo), `subs_${Date.now()}.ass`);
       fs.writeFileSync(
         tempAssFile,
-        generateAssContent(subtitles, subtitleStyle, canvasW > 0 ? canvasW : 1920, canvasH > 0 ? canvasH : 1080),
+        generateAssContent(subtitles, subtitleStyle, refW, refH),
         'utf-8'
       );
     }
@@ -850,6 +862,22 @@ export function executeRender({
     const filterParts = [];
     const clipLabelsV = [];
     const clipLabelsA = [];
+
+    const buildEnhancePreScale = (mode) => {
+      if (mode === 'whatsapp_turbo') return 'deblock=filter=strong:block=8,hqdn3d=4.0:3.0:6.0:4.5';
+      if (mode === 'super_1080p') return 'deblock=filter=weak:block=8,hqdn3d=2.2:1.6:3.5:2.5';
+      if (mode === 'denoise') return 'deblock=filter=weak:block=8,hqdn3d=4.0:3.0:6.0:4.5';
+      if (mode === 'cas_rtx') return 'deblock=filter=weak:block=8';
+      return '';
+    };
+
+    const buildEnhancePostScale = (mode) => {
+      if (mode === 'cas_rtx') return 'cas=strength=0.82,unsharp=5:5:0.65:5:5:0.0';
+      if (mode === 'whatsapp_turbo') return 'cas=strength=0.65,unsharp=5:5:0.75:5:5:0.0,eq=contrast=1.06:brightness=0.01:saturation=1.08';
+      if (mode === 'sharpen') return 'cas=strength=0.75,unsharp=5:5:1.1:5:5:0.0';
+      if (mode === 'super_1080p') return 'cas=strength=0.78,unsharp=5:5:0.85:5:5:0.0';
+      return '';
+    };
 
     activeClips.forEach((c, idx) => {
       const srcPath = c.videoPath || inputVideo;
@@ -887,6 +915,10 @@ export function executeRender({
       const targetCanvasW = canvasW > 0 ? canvasW : 1920;
       const targetCanvasH = canvasH > 0 ? canvasH : 1080;
 
+      const clipEnhance = c.enhancement || enhancement;
+      const preEnhance = buildEnhancePreScale(clipEnhance);
+      const postEnhance = buildEnhancePostScale(clipEnhance);
+
       if (c.blurBg) {
         const blurAmt = Math.max(5, Math.min(50, Math.round(c.blurAmount || 25)));
         const preLabel = `pre_v${idx}`;
@@ -896,21 +928,16 @@ export function executeRender({
         filterParts.push(`[${preLabel}]split=2[${bgSub}_in][${fgSub}_in]`);
         filterParts.push(`[${bgSub}_in]scale=${targetCanvasW}:${targetCanvasH}:force_original_aspect_ratio=increase,crop=${targetCanvasW}:${targetCanvasH},boxblur=${blurAmt}:5,eq=brightness=-0.08,setsar=1[${bgSub}]`);
 
-        let fgChain = `scale=w='if(gt(a,${targetCanvasW}/${targetCanvasH}),max(16,round(${targetCanvasW}*${factor}/2)*2),-2)':h='if(gt(a,${targetCanvasW}/${targetCanvasH}),-2,max(16,round(${targetCanvasH}*${factor}/2)*2))':flags=lanczos`;
+        let fgChain = preEnhance ? `${preEnhance},` : '';
+        fgChain += `scale=w='if(gt(a,${targetCanvasW}/${targetCanvasH}),max(16,round(${targetCanvasW}*${factor}/2)*2),-2)':h='if(gt(a,${targetCanvasW}/${targetCanvasH}),-2,max(16,round(${targetCanvasH}*${factor}/2)*2))':flags=lanczos`;
+        if (postEnhance) fgChain += `,${postEnhance}`;
         if (bw > 0) {
           fgChain += `,pad=iw+${bw * 2}:ih+${bw * 2}:${bw}:${bw}:${borderCol}`;
         }
         fgChain += `,setsar=1`;
         filterParts.push(`[${fgSub}_in]${fgChain}[${fgSub}]`);
 
-        let postComp = '';
-        const clipEnhance = c.enhancement || enhancement;
-        if (clipEnhance === 'cas_rtx') postComp += `,cas=strength=0.8,unsharp=5:5:0.6:5:5:0.0`;
-        else if (clipEnhance === 'whatsapp_turbo') postComp += `,hqdn3d=2.0:1.5:3.0:2.5,cas=strength=0.7,unsharp=5:5:0.8:5:5:0.0`;
-        else if (clipEnhance === 'sharpen') postComp += `,cas=strength=0.75,unsharp=5:5:1.1:5:5:0.0`;
-        else if (clipEnhance === 'denoise') postComp += `,hqdn3d=3.0:2.5:4.0:3.5`;
-
-        filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'${postComp}[${vLabel}]`);
+        filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'[${vLabel}]`);
 
         if (!srcHasAudio) {
           filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
@@ -922,6 +949,10 @@ export function executeRender({
         clipLabelsV.push(`[${vLabel}]`);
         clipLabelsA.push(`[${aLabel}]`);
         return;
+      }
+
+      if (preEnhance) {
+        vFilters += `,${preEnhance}`;
       }
 
       if (canvasW > 0 && canvasH > 0) {
@@ -948,18 +979,11 @@ export function executeRender({
       }
 
       // Per-clip enhancement (Hardware RTX & High-Fidelity Filters)
-      const clipEnhance = c.enhancement || enhancement;
-      if (clipEnhance === 'cas_rtx') {
-        // Contrast Adaptive Sharpening (AMD/NVIDIA FidelityFX CAS) - Perfect for zoomed/stretched footage
-        vFilters += `,cas=strength=0.8,unsharp=5:5:0.6:5:5:0.0`;
-      } else if (clipEnhance === 'whatsapp_turbo') {
-        vFilters += `,hqdn3d=2.0:1.5:3.0:2.5,cas=strength=0.7,unsharp=5:5:0.8:5:5:0.0,eq=contrast=1.06:brightness=0.01:saturation=1.06`;
-      } else if (clipEnhance === 'sharpen') {
-        vFilters += `,cas=strength=0.75,unsharp=5:5:1.1:5:5:0.0`;
-      } else if (clipEnhance === 'denoise') {
-        vFilters += `,hqdn3d=3.0:2.5:4.0:3.5`;
-      } else if (clipEnhance === 'super_1080p') {
-        vFilters += `,scale=w='max(1920,in_w)':h=-2:flags=lanczos,cas=strength=0.85,unsharp=5:5:0.7:5:5:0.0`;
+      if (postEnhance) {
+        vFilters += `,${postEnhance}`;
+      }
+      if (clipEnhance === 'super_1080p' && !(canvasW > 0 && canvasH > 0)) {
+        vFilters += `,scale=w='max(1920,in_w)':h=-2:flags=lanczos`;
       }
 
       // Transitions & Per-Clip Fades
@@ -1095,13 +1119,9 @@ export function executeRender({
           ? `trim=duration=${ovDur.toFixed(3)},setpts=PTS-STARTPTS,fps=30`
           : `trim=start=${ov.start}:end=${ov.end},setpts=PTS-STARTPTS`;
         if (!ovIsImg && speed !== 1.0) ovFilters += `,setpts=(1/${speed})*PTS`;
-        if (canvasW > 0 && canvasH > 0) {
-          ovFilters += `,scale=w='if(gt(a,${canvasW}/${canvasH}),max(8,round(${canvasW}*${ovScale}/2)*2),-2)':h='if(gt(a,${canvasW}/${canvasH}),-2,max(8,round(${canvasH}*${ovScale}/2)*2))':flags=lanczos`;
-          if (ovScaleX !== 1 || ovScaleY !== 1) {
-            ovFilters += `,scale=w='max(8,round(iw*${ovScaleX}/2)*2)':h='max(8,round(ih*${ovScaleY}/2)*2)':flags=lanczos`;
-          }
-        } else {
-          ovFilters += `,scale=max(8\\,round(iw*${ovScale}*${ovScaleX}/2)*2):max(8\\,round(ih*${ovScale}*${ovScaleY}/2)*2):flags=lanczos`;
+        ovFilters += `,scale=w='if(gt(a,${refW}/${refH}),max(8,round(${refW}*${ovScale}/2)*2),-2)':h='if(gt(a,${refW}/${refH}),-2,max(8,round(${refH}*${ovScale}/2)*2))':flags=lanczos`;
+        if (ovScaleX !== 1 || ovScaleY !== 1) {
+          ovFilters += `,scale=w='max(8,round(iw*${ovScaleX}/2)*2)':h='max(8,round(ih*${ovScaleY}/2)*2)':flags=lanczos`;
         }
         if (ovBw > 0) {
           ovFilters += `,pad=iw+${ovBw * 2}:ih+${ovBw * 2}:${ovBw}:${ovBw}:${ovBorderCol}`;
@@ -1220,9 +1240,11 @@ export function executeRender({
         const lEnd = lStart + lDur;
         const scalePct = (lc.scale || 15) / 100;
         const opacityVal = (lc.opacity ?? 100) / 100;
-        filterParts.push(`[${inIdx}:v]scale=iw*${scalePct}:-1,format=rgba,colorchannelmixer=aa=${opacityVal}[logoTl${idx}]`);
+        filterParts.push(`[${inIdx}:v]scale=w='max(8,round(${refW}*${scalePct}/2)*2)':h=-2:flags=lanczos,format=rgba,colorchannelmixer=aa=${opacityVal}[logoTl${idx}]`);
         let overlayPos = 'W-w-30:30';
-        if (lc.position === 'top-left') overlayPos = '30:30';
+        if (lc.posX !== undefined && lc.posY !== undefined) {
+          overlayPos = `x='round(${lc.posX / 100}*W-w/2)':y='round(${lc.posY / 100}*H-h/2)'`;
+        } else if (lc.position === 'top-left') overlayPos = '30:30';
         else if (lc.position === 'bottom-right') overlayPos = 'W-w-30:H-h-30';
         else if (lc.position === 'bottom-left') overlayPos = '30:H-h-30';
         else if (lc.position === 'center') overlayPos = '(W-w)/2:(H-h)/2';
@@ -1232,10 +1254,12 @@ export function executeRender({
     } else if (logoInputIdx !== -1) {
       const scalePct = (logoOverlay.scale || 15) / 100;
       const opacityVal = (logoOverlay.opacity || 100) / 100;
-      filterParts.push(`[${logoInputIdx}:v]scale=iw*${scalePct}:-1,format=rgba,colorchannelmixer=aa=${opacityVal}[logoScaled]`);
+      filterParts.push(`[${logoInputIdx}:v]scale=w='max(8,round(${refW}*${scalePct}/2)*2)':h=-2:flags=lanczos,format=rgba,colorchannelmixer=aa=${opacityVal}[logoScaled]`);
 
       let overlayPos = 'W-w-30:30';
-      if (logoOverlay.position === 'top-left') overlayPos = '30:30';
+      if (logoOverlay.posX !== undefined && logoOverlay.posY !== undefined) {
+        overlayPos = `x='round(${logoOverlay.posX / 100}*W-w/2)':y='round(${logoOverlay.posY / 100}*H-h/2)'`;
+      } else if (logoOverlay.position === 'top-left') overlayPos = '30:30';
       else if (logoOverlay.position === 'bottom-right') overlayPos = 'W-w-30:H-h-30';
       else if (logoOverlay.position === 'bottom-left') overlayPos = '30:H-h-30';
       else if (logoOverlay.position === 'center') overlayPos = '(W-w)/2:(H-h)/2';
@@ -1426,4 +1450,138 @@ export function generateQuickPreview({ inputVideo, startTime = 0, enhancement = 
     });
     proc.on('error', reject);
   });
+}
+
+export function getRealEsrganPath() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'bin', 'realesrgan', 'realesrgan-ncnn-vulkan.exe') : '',
+    path.join(process.cwd(), 'bin', 'realesrgan', 'realesrgan-ncnn-vulkan.exe'),
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (fs.existsSync(c) && fs.statSync(c).size > 1000) return c;
+  }
+  return null;
+}
+
+function runProcess(cmd, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(cmd, args, opts);
+    let stderr = '';
+    proc.stderr?.on('data', d => {
+      stderr += d.toString();
+      if (opts.onStderr) opts.onStderr(d.toString());
+    });
+    proc.on('close', code => {
+      if (code === 0) resolve({ stderr });
+      else reject(new Error(`${path.basename(cmd)} falhou (${code}): ${stderr.slice(-500)}`));
+    });
+    proc.on('error', reject);
+  });
+}
+
+export async function enhanceMediaWithAI({
+  inputPath,
+  outputPath,
+  isImage = false,
+  start = 0,
+  end = 0,
+  scale = 2,
+  model = null,
+  onProgress = () => {}
+}) {
+  const exePath = getRealEsrganPath();
+  if (!exePath) {
+    throw new Error('Motor de IA Real-ESRGAN não encontrado em bin/realesrgan/realesrgan-ncnn-vulkan.exe');
+  }
+  const exeDir = path.dirname(exePath);
+  const modelsDir = path.join(exeDir, 'models');
+  const hw = await detectHardwareCapabilities();
+  const gpuArgs = hw.encoderType === 'nvenc' ? ['-g', '1'] : [];
+  const chosenModel = model || 'realesrgan-x4plus';
+
+  if (isImage) {
+    onProgress({ percent: 25, message: 'Restaurando imagem com IA (Real-ESRGAN)...' });
+    const args = ['-i', inputPath, '-o', outputPath, '-m', modelsDir, '-n', chosenModel, '-s', String(scale), ...gpuArgs];
+    try {
+      await runProcess(exePath, args, { cwd: exeDir });
+    } catch (e) {
+      if (gpuArgs.length > 0) {
+        await runProcess(exePath, ['-i', inputPath, '-o', outputPath, '-m', modelsDir, '-n', chosenModel, '-s', String(scale)], { cwd: exeDir });
+      } else {
+        throw e;
+      }
+    }
+    onProgress({ percent: 100, message: 'Imagem restaurada com IA!' });
+    return { outputPath };
+  }
+
+  // Video clip AI restoration: extract frames -> AI upscale -> re-encode with original audio
+  const info = await probeMedia(inputPath);
+  const fps = info.fps > 0 ? info.fps : 30;
+  const clipStart = Math.max(0, Number(start) || 0);
+  const clipDur = end > clipStart ? (end - clipStart) : Math.max(0.1, info.duration - clipStart);
+
+  const tempDir = path.join(path.dirname(outputPath), `ai_tmp_${Date.now()}`);
+  const inDir = path.join(tempDir, 'in');
+  const outDir = path.join(tempDir, 'out');
+  fs.mkdirSync(inDir, { recursive: true });
+  fs.mkdirSync(outDir, { recursive: true });
+
+  try {
+    onProgress({ percent: 10, message: 'Extraindo quadros do trecho...' });
+    await runProcess(getFFmpegPath(), [
+      '-y', '-ss', String(clipStart), '-t', String(clipDur),
+      '-i', inputPath, '-q:v', '2', path.join(inDir, 'frame_%06d.png')
+    ]);
+
+    const totalFrames = fs.readdirSync(inDir).filter(f => f.endsWith('.png')).length;
+    if (totalFrames === 0) throw new Error('Nenhum quadro extraído do trecho.');
+
+    onProgress({ percent: 20, message: `Processando ${totalFrames} quadros com IA (${hw.gpuName || 'GPU'})...` });
+    const aiArgs = ['-i', inDir, '-o', outDir, '-m', modelsDir, '-n', chosenModel, '-s', String(scale), '-f', 'png', ...gpuArgs];
+    const pollTimer = setInterval(() => {
+      try {
+        const done = fs.readdirSync(outDir).filter(f => f.endsWith('.png')).length;
+        const pct = Math.min(84, 20 + Math.round((done / totalFrames) * 64));
+        onProgress({ percent: pct, message: `IA restaurando quadros (${done}/${totalFrames})...` });
+      } catch {}
+    }, 600);
+
+    try {
+      await runProcess(exePath, aiArgs, { cwd: exeDir });
+    } catch (e) {
+      if (gpuArgs.length > 0) {
+        await runProcess(exePath, ['-i', inDir, '-o', outDir, '-m', modelsDir, '-n', chosenModel, '-s', String(scale), '-f', 'png'], { cwd: exeDir });
+      } else {
+        throw e;
+      }
+    } finally {
+      clearInterval(pollTimer);
+    }
+
+    onProgress({ percent: 88, message: 'Codificando vídeo restaurado em alta definição...' });
+    const encArgs = [
+      '-y', '-framerate', String(fps),
+      '-i', path.join(outDir, 'frame_%06d.png')
+    ];
+    if (info.hasAudio) {
+      encArgs.push('-ss', String(clipStart), '-t', String(clipDur), '-i', inputPath, '-map', '0:v:0', '-map', '1:a:0');
+    } else {
+      encArgs.push('-map', '0:v:0');
+    }
+    if (hw.encoderType === 'nvenc') {
+      encArgs.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '18');
+    } else {
+      encArgs.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '17');
+    }
+    encArgs.push('-pix_fmt', 'yuv420p');
+    if (info.hasAudio) encArgs.push('-c:a', 'aac', '-b:a', '192k');
+    encArgs.push('-movflags', '+faststart', outputPath);
+
+    await runProcess(getFFmpegPath(), encArgs);
+    onProgress({ percent: 100, message: 'Trecho restaurado com IA!' });
+    return { outputPath, duration: clipDur };
+  } finally {
+    try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+  }
 }

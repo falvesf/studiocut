@@ -16,7 +16,9 @@ import {
   generateQuickPreview,
   extractAudio,
   transcodeToWebCompatible,
-  detectHardwareCapabilities
+  detectHardwareCapabilities,
+  enhanceMediaWithAI,
+  getRealEsrganPath
 } from './ffmpegHelper.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -522,6 +524,52 @@ app.post('/api/extract-audio', async (req, res) => {
   } catch (err) {
     console.error('Erro ao extrair áudio:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Check AI Upscaler availability
+app.get('/api/ai-status', (req, res) => {
+  res.json({ available: !!getRealEsrganPath() });
+});
+
+// AI Upscaling / Restoration (Real-ESRGAN Vulkan) with SSE Progress
+app.post('/api/enhance-ai', async (req, res) => {
+  const { inputPath, isImage = false, start = 0, end = 0, scale = 2, model = null } = req.body || {};
+  if (!inputPath || !fs.existsSync(inputPath)) {
+    return res.status(400).json({ error: 'Arquivo de mídia não encontrado' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+
+  const sendEvent = (event, data) => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  const outFilename = `ai_enhanced_${Date.now()}${isImage ? '.png' : '.mp4'}`;
+  const outputPath = path.join(UPLOADS_DIR, outFilename);
+
+  try {
+    const result = await enhanceMediaWithAI({
+      inputPath,
+      outputPath,
+      isImage,
+      start,
+      end,
+      scale,
+      model,
+      onProgress: (prog) => sendEvent('progress', prog)
+    });
+    sendEvent('complete', {
+      url: `/media/${outFilename}`,
+      path: result.outputPath,
+      duration: result.duration || null
+    });
+    res.end();
+  } catch (err) {
+    sendEvent('error', { error: err.message });
+    res.end();
   }
 });
 

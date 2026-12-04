@@ -7,6 +7,9 @@ node_modules/
 dist/
 release/
 bin/*.exe
+bin/realesrgan/
+/*.mp4
+/*.zip
 
 # User uploads, projects & generated output files (preserves folder structure)
 uploads/*

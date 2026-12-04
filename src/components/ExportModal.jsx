@@ -14,6 +14,7 @@ import {
 export default function ExportModal({
   isOpen,
   onClose,
+  onResetResult = () => {},
   onStartRender,
   isRendering,
   renderProgress,
@@ -119,6 +120,15 @@ export default function ExportModal({
                   <Download className="w-4 h-4" />
                   <span>Baixar Vídeo Final (MP4)</span>
                 </a>
+
+                <button
+                  onClick={onResetResult}
+                  className="py-2.5 px-3 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-300 font-semibold cursor-pointer border border-indigo-500/40 flex items-center gap-1.5"
+                  title="Configurar e gerar uma nova exportação"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Nova Exportação</span>
+                </button>
 
                 <button
                   onClick={onClose}

@@ -18,6 +18,14 @@ export default function OverlayPanel({
     clips.find(c => c.layerRole === 'logo') ||
     null;
 
+  const POSITION_COORDS = {
+    'top-left': { posX: 12, posY: 8 },
+    'top-right': { posX: 88, posY: 8 },
+    'center': { posX: 50, posY: 50 },
+    'bottom-left': { posX: 12, posY: 90 },
+    'bottom-right': { posX: 88, posY: 90 }
+  };
+
   const activeLogo = selectedLogoClip
     ? {
         enabled: true,
@@ -25,10 +33,16 @@ export default function OverlayPanel({
         path: selectedLogoClip.videoPath,
         name: selectedLogoClip.videoName,
         position: selectedLogoClip.position || 'top-right',
+        posX: selectedLogoClip.posX ?? (POSITION_COORDS[selectedLogoClip.position || 'top-right']?.posX ?? 88),
+        posY: selectedLogoClip.posY ?? (POSITION_COORDS[selectedLogoClip.position || 'top-right']?.posY ?? 8),
         scale: selectedLogoClip.scale || 15,
         opacity: selectedLogoClip.opacity ?? 100
       }
-    : logoOverlay;
+    : {
+        ...logoOverlay,
+        posX: logoOverlay.posX ?? (POSITION_COORDS[logoOverlay.position || 'top-right']?.posX ?? 88),
+        posY: logoOverlay.posY ?? (POSITION_COORDS[logoOverlay.position || 'top-right']?.posY ?? 8)
+      };
 
   const updateActiveLogo = (fields) => {
     if (selectedLogoClip) {
@@ -173,7 +187,7 @@ export default function OverlayPanel({
                 {positions.map(p => (
                   <button
                     key={p.id}
-                    onClick={() => updateActiveLogo({ position: p.id })}
+                    onClick={() => updateActiveLogo({ position: p.id, ...POSITION_COORDS[p.id] })}
                     className={`py-1 px-2 rounded text-[10px] font-semibold border transition cursor-pointer ${
                       activeLogo.position === p.id
                         ? 'bg-indigo-600 text-white border-indigo-500 font-bold'
@@ -186,19 +200,78 @@ export default function OverlayPanel({
               </div>
             </div>
 
-            {/* Scale Slider */}
+            {/* Fine Position X / Y Sliders */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="space-y-1">
+                <div className="flex justify-between items-center text-slate-400 text-[10px]">
+                  <span>Posição X</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={activeLogo.posX}
+                    onChange={(e) => updateActiveLogo({ posX: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)), position: 'custom' })}
+                    className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-right font-mono text-cyan-300 text-[10px]"
+                  />
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  value={activeLogo.posX}
+                  onChange={(e) => updateActiveLogo({ posX: parseFloat(e.target.value), position: 'custom' })}
+                  className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-cyan-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between items-center text-slate-400 text-[10px]">
+                  <span>Posição Y</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={activeLogo.posY}
+                    onChange={(e) => updateActiveLogo({ posY: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)), position: 'custom' })}
+                    className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-right font-mono text-cyan-300 text-[10px]"
+                  />
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  value={activeLogo.posY}
+                  onChange={(e) => updateActiveLogo({ posY: parseFloat(e.target.value), position: 'custom' })}
+                  className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-cyan-400"
+                />
+              </div>
+            </div>
+
+            {/* Scale Slider (Fine 0.5% precision + numeric input) */}
             <div className="space-y-1">
-              <div className="flex justify-between text-slate-400 text-[11px]">
-                <span>Tamanho / Escala da Logo</span>
-                <span className="font-mono text-indigo-300 font-bold">{activeLogo.scale || 15}%</span>
+              <div className="flex justify-between items-center text-slate-400 text-[11px]">
+                <span>Tamanho / Escala da Logo (%)</span>
+                <input
+                  type="number"
+                  min="2"
+                  max="80"
+                  step="0.5"
+                  value={activeLogo.scale || 15}
+                  onChange={(e) => updateActiveLogo({ scale: Math.max(2, Math.min(80, parseFloat(e.target.value) || 15)) })}
+                  className="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-right font-mono text-indigo-300 font-bold text-[11px]"
+                />
               </div>
               <input
                 type="range"
-                min="5"
-                max="40"
-                step="1"
+                min="2"
+                max="80"
+                step="0.5"
                 value={activeLogo.scale || 15}
-                onChange={(e) => updateActiveLogo({ scale: parseInt(e.target.value) })}
+                onChange={(e) => updateActiveLogo({ scale: parseFloat(e.target.value) })}
                 className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
               />
             </div>

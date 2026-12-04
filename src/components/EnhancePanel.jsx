@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Sparkles, Eye, Smartphone, Zap, CheckCircle2, Sliders, ShieldCheck, Play, RefreshCw, X, Layers, Film } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
 
@@ -18,6 +18,16 @@ export default function EnhancePanel({
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [applyScope, setApplyScope] = useState('selected'); // 'selected' | 'all'
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [aiProgress, setAiProgress] = useState(null); // { percent, message }
+  const [aiModel, setAiModel] = useState('auto'); // 'auto' | 'realesrgan-x4plus' | 'realesr-animevideov3'
+
+  useEffect(() => {
+    fetch('/api/ai-status')
+      .then(r => r.json())
+      .then(d => setAiAvailable(!!d.available))
+      .catch(() => setAiAvailable(false));
+  }, []);
 
   const selectedClipIndex = clips.findIndex(c => c.id === selectedClipId);
   const selectedClip = clips[selectedClipIndex] || clips[0];
@@ -127,6 +137,87 @@ export default function EnhancePanel({
     }
   };
 
+  const handleRunAiEnhance = async () => {
+    if (!selectedClip) return;
+    const srcPath = selectedClip.videoPath || videoPath;
+    if (!srcPath) {
+      showAlert('Nenhum arquivo de mídia encontrado para este trecho.');
+      return;
+    }
+    const isImg = selectedClip.clipType === 'image' || /\.(jpg|jpeg|png|webp|gif)$/i.test(srcPath);
+    const chosenModel = aiModel === 'auto'
+      ? 'realesrgan-x4plus'
+      : aiModel;
+
+    setAiProgress({ percent: 5, message: 'Iniciando motor de IA (Real-ESRGAN)...' });
+
+    try {
+      const response = await fetch('/api/enhance-ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          inputPath: srcPath,
+          isImage: isImg,
+          start: isImg ? 0 : (selectedClip.start || 0),
+          end: isImg ? 0 : (selectedClip.end || 0),
+          scale: 2,
+          model: chosenModel
+        })
+      });
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
+
+        for (const ev of events) {
+          const lines = ev.split('\n');
+          let eventType = '';
+          let dataStr = '';
+          for (const l of lines) {
+            if (l.startsWith('event: ')) eventType = l.slice(7).trim();
+            if (l.startsWith('data: ')) dataStr = l.slice(6).trim();
+          }
+          if (!dataStr) continue;
+          const data = JSON.parse(dataStr);
+          if (eventType === 'progress') {
+            setAiProgress(data);
+          } else if (eventType === 'complete') {
+            setClips(prev => prev.map(c => {
+              if (c.id !== selectedClip.id) return c;
+              if (isImg) {
+                return { ...c, videoUrl: data.url, videoPath: data.path, aiEnhanced: true };
+              }
+              const newDur = data.duration || Math.max(0.1, (c.end || 0) - (c.start || 0));
+              return {
+                ...c,
+                videoUrl: data.url,
+                videoPath: data.path,
+                start: 0,
+                end: newDur,
+                aiEnhanced: true
+              };
+            }));
+            setAiProgress(null);
+            showAlert('Restauração por IA concluída! A pré-visualização já foi atualizada.');
+          } else if (eventType === 'error') {
+            setAiProgress(null);
+            showAlert('Erro na restauração por IA: ' + data.error);
+          }
+        }
+      }
+    } catch (err) {
+      setAiProgress(null);
+      showAlert('Erro ao executar IA: ' + err.message);
+    }
+  };
+
   return (
     <div className="space-y-4 text-xs">
       <div>
@@ -176,6 +267,67 @@ export default function EnhancePanel({
           </p>
         )}
       </div>
+
+      {/* AI Neural Super-Resolution (Real-ESRGAN) */}
+      {aiAvailable && selectedClip && (
+        <div className="bg-gradient-to-br from-emerald-950/50 via-slate-900 to-cyan-950/40 p-3.5 rounded-xl border border-emerald-500/40 space-y-2.5 shadow-lg">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-emerald-400" />
+              <span className="font-bold text-emerald-200 text-xs">Restauração Neural por IA (2x)</span>
+            </div>
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold">
+              RTX / Grátis
+            </span>
+          </div>
+
+          <p className="text-[10px] text-slate-300 leading-relaxed">
+            Reconstrói detalhes reais em fotos e trechos de vídeo de baixa qualidade (WhatsApp) usando rede neural local na sua GPU e já atualiza a tela do editor.
+          </p>
+
+          <div className="flex items-center gap-1.5 text-[10px]">
+            <span className="text-slate-400 shrink-0">Modelo:</span>
+            <select
+              value={aiModel}
+              onChange={(e) => setAiModel(e.target.value)}
+              disabled={!!aiProgress}
+              className="flex-1 bg-slate-950 border border-slate-700 rounded-md px-2 py-1 text-slate-200 text-[10px]"
+            >
+              <option value="auto">Automático (Real-ESRGAN x4plus — Fotos e Vídeos Reais)</option>
+              <option value="realesrgan-x4plus">Máxima Fidelidade (Real-ESRGAN x4plus)</option>
+              <option value="realesr-animevideov3">Rápido / Animações (realesr-animevideov3)</option>
+            </select>
+          </div>
+
+          {aiProgress ? (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex justify-between text-[10px] text-emerald-300 font-semibold">
+                <span className="truncate pr-2">{aiProgress.message}</span>
+                <span className="font-mono shrink-0">{aiProgress.percent}%</span>
+              </div>
+              <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-emerald-500/30">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
+                  style={{ width: `${aiProgress.percent}%` }}
+                />
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleRunAiEnhance}
+              className="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-bold text-xs shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 cursor-pointer transition"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>
+                {selectedClip.aiEnhanced
+                  ? `Reprocessar Trecho ${selectedClipIndex + 1} com IA`
+                  : `Restaurar Trecho ${selectedClipIndex + 1} com IA`}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Preset cards */}
       <div className="space-y-2">

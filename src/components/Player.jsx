@@ -812,6 +812,46 @@ export default function Player({
       window.addEventListener('pointerup', onUp);
     };
 
+    const handleLogoPointerDown = (e, targetLogoClip) => {
+      if (isPlaying || !targetLogoClip) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (setSelectedClipId) setSelectedClipId(targetLogoClip.id);
+
+      const stageEl = stageRef.current;
+      if (!stageEl) return;
+      const rect = stageEl.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const fallbackPos = {
+        'top-left': { x: 12, y: 8 },
+        'top-right': { x: 88, y: 8 },
+        'center': { x: 50, y: 50 },
+        'bottom-left': { x: 12, y: 90 },
+        'bottom-right': { x: 88, y: 90 }
+      }[targetLogoClip.position || 'top-right'] || { x: 88, y: 8 };
+      const origX = targetLogoClip.posX ?? fallbackPos.x;
+      const origY = targetLogoClip.posY ?? fallbackPos.y;
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const newX = Math.max(0, Math.min(100, Math.round((origX + (dx / rect.width) * 100) * 2) / 2));
+        const newY = Math.max(0, Math.min(100, Math.round((origY + (dy / rect.height) * 100) * 2) / 2));
+        setClips(prev => prev.map(c => c.id === targetLogoClip.id ? { ...c, posX: newX, posY: newY, position: 'custom' } : c));
+        setTransformHud(`Logo X: ${newX}% | Y: ${newY}%`);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        setTransformHud(null);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+
     // Aspect box style with aspect-ratio CSS property
     let aspectStyle = { aspectRatio: '16/9' };
     if (effectiveAspect === '9:16') {
@@ -1296,13 +1336,6 @@ export default function Player({
                   );
                 })}
 
-                {/* Live Transform HUD (Scale / Position) */}
-                {transformHud && (
-                  <div className="absolute top-3 right-3 z-40 px-2.5 py-1 rounded-md bg-slate-950/90 border border-cyan-500/60 text-cyan-300 font-mono text-[11px] font-bold shadow-lg pointer-events-none">
-                    {transformHud}
-                  </div>
-                )}
-
                 {/* Live Transition Flash / Fade Overlay */}
                 {trFlashColor && trFlashOpacity > 0.01 && (
                   <div
@@ -1322,16 +1355,22 @@ export default function Player({
                 {/* Logo / Image Overlay Live Preview (Timeline Logo clips OR legacy logoOverlay) */}
                 {activeLogoClips.length > 0 ? (
                   activeLogoClips.map((lc) => {
+                    const hasCustomCoords = lc.posX !== undefined && lc.posY !== undefined;
                     let lcPos = 'top-4 right-4';
-                    if (lc.position === 'top-left') lcPos = 'top-4 left-4';
-                    else if (lc.position === 'bottom-right') lcPos = 'bottom-6 right-4';
-                    else if (lc.position === 'bottom-left') lcPos = 'bottom-6 left-4';
-                    else if (lc.position === 'center') lcPos = 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2';
+                    if (!hasCustomCoords) {
+                      if (lc.position === 'top-left') lcPos = 'top-4 left-4';
+                      else if (lc.position === 'bottom-right') lcPos = 'bottom-6 right-4';
+                      else if (lc.position === 'bottom-left') lcPos = 'bottom-6 left-4';
+                      else if (lc.position === 'center') lcPos = 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2';
+                    }
+                    const isLogoSelected = selectedClipId === lc.id && !isPlaying;
                     return (
                       <div
                         key={lc.id}
-                        className={`absolute ${lcPos} pointer-events-none z-20`}
+                        onPointerDown={(e) => handleLogoPointerDown(e, lc)}
+                        className={`absolute ${hasCustomCoords ? '' : lcPos} cursor-move select-none z-20 ${isLogoSelected ? 'ring-2 ring-cyan-400 rounded-md' : ''}`}
                         style={{
+                          ...(hasCustomCoords ? { left: `${lc.posX}%`, top: `${lc.posY}%`, transform: 'translate(-50%, -50%)' } : {}),
                           width: `${lc.scale || 15}%`,
                           opacity: (lc.opacity ?? 100) / 100
                         }}
@@ -1339,15 +1378,18 @@ export default function Player({
                         <img
                           src={lc.videoUrl}
                           alt={lc.videoName || 'Logo'}
-                          className="w-full h-auto object-contain drop-shadow-md"
+                          className="w-full h-auto object-contain drop-shadow-md pointer-events-none"
                         />
                       </div>
                     );
                   })
                 ) : logoOverlay?.enabled && logoOverlay?.url ? (
                   <div
-                    className={`absolute ${logoPosClass} pointer-events-none z-20`}
+                    className={`absolute ${(logoOverlay.posX !== undefined && logoOverlay.posY !== undefined) ? '' : logoPosClass} pointer-events-none z-20`}
                     style={{
+                      ...(logoOverlay.posX !== undefined && logoOverlay.posY !== undefined
+                        ? { left: `${logoOverlay.posX}%`, top: `${logoOverlay.posY}%`, transform: 'translate(-50%, -50%)' }
+                        : {}),
                       width: `${logoOverlay.scale || 15}%`,
                       opacity: (logoOverlay.opacity || 100) / 100
                     }}
@@ -1538,41 +1580,18 @@ export default function Player({
             );
               })}
 
-            {/* Badges Overlay */}
-            <div className="absolute top-3 left-3 flex flex-col gap-1.5 pointer-events-none z-20">
-              {(activeClip?.enhancement && activeClip.enhancement !== 'none') || (enhancement !== 'none') ? (
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-950/90 backdrop-blur-md border border-indigo-500/50 text-[10px] font-bold text-indigo-200 shadow-lg">
-                  <Check className="w-3 h-3 text-emerald-400 stroke-[3]" />
-                  <span>
-                    {activeEnhancement === 'cas_rtx' || activeEnhancement === 'sharpen'
-                      ? '⚡ Super Nitidez RTX (CAS)'
-                      : activeEnhancement === 'whatsapp_turbo'
-                        ? 'WhatsApp Turbo HD'
-                        : activeEnhancement === 'super_1080p'
-                          ? 'Upscale Full HD'
-                          : 'Melhoria Ativa'}
-                  </span>
-                </div>
-              ) : null}
-
-              {activeClip?.speed && activeClip.speed !== 1.0 && (
-                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-950/90 backdrop-blur-md border border-amber-500/50 text-[10px] font-bold text-amber-300">
-                  <span>{activeClip.speed}x</span>
-                </div>
-              )}
-
-              {activeClip?.scale && activeClip.scale !== 100 && (
-                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-cyan-950/90 backdrop-blur-md border border-cyan-500/50 text-[10px] font-bold text-cyan-300">
-                  <span>Escala: {activeClip.scale}%</span>
-                </div>
-              )}
-
-              {(activeClip?.fadeIn > 0 || activeClip?.fadeOut > 0) && (
-                <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/90 backdrop-blur-md border border-purple-500/50 text-[10px] font-bold text-purple-300">
-                  <span>Fade: In {activeClip.fadeIn || 0}s | Out {activeClip.fadeOut || 0}s</span>
-                </div>
-              )}
-            </div>
+            {/* Discreet Watermark-style Fullscreen Button (bottom-right) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFullscreen();
+              }}
+              className="absolute bottom-2.5 right-2.5 z-40 p-1.5 rounded-lg bg-black/35 hover:bg-black/75 text-white/55 hover:text-white opacity-60 hover:opacity-100 backdrop-blur-sm border border-white/10 transition cursor-pointer"
+              title="Tela Cheia (Fullscreen)"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
           </>
           ) : (
           <div className="flex flex-col items-center justify-center p-8 text-center text-slate-500">
@@ -1587,6 +1606,54 @@ export default function Player({
           )}
         </div>
       </div>
+
+      {/* Status Badges Strip (Outside video area so preview stays 100% unobstructed) */}
+      {videoUrl && (
+        (transformHud ||
+          (activeClip?.enhancement && activeClip.enhancement !== 'none') ||
+          (enhancement !== 'none') ||
+          (activeClip?.speed && activeClip.speed !== 1.0) ||
+          (activeClip?.scale && activeClip.scale !== 100) ||
+          activeClip?.fadeIn > 0 ||
+          activeClip?.fadeOut > 0) && (
+          <div className="w-full max-w-2xl mx-auto mt-1.5 px-2 flex flex-wrap items-center justify-center gap-1.5 shrink-0 z-30 pointer-events-none">
+            {transformHud && (
+              <div className="px-2.5 py-0.5 rounded bg-slate-950/95 border border-cyan-500/60 text-cyan-300 font-mono text-[10px] font-bold shadow">
+                {transformHud}
+              </div>
+            )}
+            {(activeClip?.enhancement && activeClip.enhancement !== 'none') || (enhancement !== 'none') ? (
+              <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-950/90 border border-indigo-500/50 text-[10px] font-bold text-indigo-200">
+                <Check className="w-3 h-3 text-emerald-400 stroke-[3]" />
+                <span>
+                  {activeEnhancement === 'cas_rtx' || activeEnhancement === 'sharpen'
+                    ? '⚡ Super Nitidez RTX (CAS)'
+                    : activeEnhancement === 'whatsapp_turbo'
+                      ? 'WhatsApp Turbo HD'
+                      : activeEnhancement === 'super_1080p'
+                        ? 'Upscale Full HD'
+                        : 'Melhoria Ativa'}
+                </span>
+              </div>
+            ) : null}
+            {activeClip?.speed && activeClip.speed !== 1.0 && (
+              <div className="px-2 py-0.5 rounded bg-amber-950/90 border border-amber-500/50 text-[10px] font-bold text-amber-300">
+                {activeClip.speed}x
+              </div>
+            )}
+            {activeClip?.scale && activeClip.scale !== 100 && (
+              <div className="px-2 py-0.5 rounded bg-cyan-950/90 border border-cyan-500/50 text-[10px] font-bold text-cyan-300">
+                Escala: {activeClip.scale}%
+              </div>
+            )}
+            {(activeClip?.fadeIn > 0 || activeClip?.fadeOut > 0) && (
+              <div className="px-2 py-0.5 rounded bg-purple-950/90 border border-purple-500/50 text-[10px] font-bold text-purple-300">
+                Fade: In {activeClip.fadeIn || 0}s | Out {activeClip.fadeOut || 0}s
+              </div>
+            )}
+          </div>
+        )
+      )}
 
       {/* Bottom Floating Controls Bar */ }
     {
