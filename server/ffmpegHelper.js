@@ -455,33 +455,7 @@ function hexToAssColor(hex, alphaHex = '00') {
   return `&H${alphaHex}${b}${g}${r}`.toUpperCase();
 }
 
-export function generateAssContent(subtitles, style = {}) {
-  const primaryColor = style.primaryColor || hexToAssColor(style.color || '#FACC15');
-  const rawBg = style.bgColor || 'none';
-  const hasBg = rawBg && rawBg !== 'none';
-  const bgHex =
-    rawBg === 'gradient-blue' ? '#0E7490' :
-    rawBg === 'gradient-dark' ? '#0F172A' :
-    rawBg === 'gradient-purple' ? '#4F46E5' :
-    rawBg;
-  const bgAlpha = rawBg.startsWith('gradient-') ? '35' : '15';
-  const outlineColor = hasBg
-    ? hexToAssColor(bgHex, bgAlpha)
-    : hexToAssColor(style.outlineColor || '#000000');
-  const backColor = hasBg ? hexToAssColor(bgHex, bgAlpha) : '&H80000000';
-  const fontFamily = style.fontFamily || 'Montserrat';
-  const fontSize = style.fontSize || 24;
-  const bold = (style.bold ?? true) ? -1 : 0;
-  const borderStyle = hasBg ? 3 : 1;
-  const outline = hasBg ? 8 : (style.outlineWidth ?? 3);
-  const shadow = style.shadow ?? 1;
-  const posX = Math.round(960 + ((style.posX ?? 0) / 100) * 1920);
-  const posY = Math.round(((style.posY ?? 82) / 100) * 1080);
-  const animIn = style.animIn || 'pop';
-  const animOut = style.animOut || 'fade';
-  const granularity = style.animGranularity || 'phrase';
-  const animSec = Number(style.animDuration ?? 0.25);
-
+export function generateAssContent(subtitles, style = {}, playResW = 1920, playResH = 1080) {
   const formatAssTime = (sec) => {
     const safe = Math.max(0, Number(sec) || 0);
     const h = Math.floor(safe / 3600);
@@ -491,22 +465,45 @@ export function generateAssContent(subtitles, style = {}) {
     return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
   };
 
-  const header = `[Script Info]
-ScriptType: v4.00+
-PlayResX: 1920
-PlayResY: 1080
-WrapStyle: 0
+  const styleLines = [];
+  const events = [];
 
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: CapCutStyle,${fontFamily},${fontSize * 2.2},${primaryColor},&H000000FF,${outlineColor},${backColor},${bold},0,0,0,100,100,0,0,${borderStyle},${outline * 2},${shadow * 2},5,50,50,50,1
+  subtitles.forEach((sub, sIdx) => {
+    const s = { ...style, ...(sub.style || {}) };
+    const primaryColor = s.primaryColor || hexToAssColor(s.color || '#FACC15');
+    const rawBg = s.bgColor || 'none';
+    const hasBg = rawBg && rawBg !== 'none';
+    const bgHex =
+      rawBg === 'gradient-blue' ? '#0E7490' :
+      rawBg === 'gradient-dark' ? '#0F172A' :
+      rawBg === 'gradient-purple' ? '#4F46E5' :
+      rawBg;
+    const bgAlpha = rawBg.startsWith('gradient-') ? '35' : '15';
+    const outlineColor = hasBg
+      ? hexToAssColor(bgHex, bgAlpha)
+      : hexToAssColor(s.outlineColor || '#000000');
+    const backColor = hasBg ? hexToAssColor(bgHex, bgAlpha) : '&H80000000';
+    const fontFamily = s.fontFamily || 'Montserrat';
+    const fontSize = s.fontSize || 24;
+    const bold = (s.bold ?? true) ? -1 : 0;
+    const borderStyle = hasBg ? 3 : 1;
+    const outline = hasBg ? 8 : (s.outlineWidth ?? 3);
+    const shadow = s.shadow ?? 1;
+    const subPosX = sub.posX ?? s.posX ?? 0;
+    const subPosY = sub.posY ?? s.posY ?? 82;
+    const posX = Math.round((playResW / 2) + (subPosX / 100) * playResW);
+    const posY = Math.round((subPosY / 100) * playResH);
+    const animIn = s.animIn || 'pop';
+    const animOut = s.animOut || 'fade';
+    const granularity = s.animGranularity || 'phrase';
+    const animSec = Number(s.animDuration ?? 0.25);
+    const styleName = `CapCutStyle_${sIdx}`;
 
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-`;
+    styleLines.push(
+      `Style: ${styleName},${fontFamily},${fontSize * 2.2},${primaryColor},&H000000FF,${outlineColor},${backColor},${bold},0,0,0,100,100,0,0,${borderStyle},${outline * 2},${shadow * 2},5,50,50,50,1`
+    );
 
-  const events = subtitles.map(sub => {
-    const rawText = (style.uppercase ?? true) ? (sub.text || '').toUpperCase() : (sub.text || '');
+    const rawText = (s.uppercase ?? true) ? (sub.text || '').toUpperCase() : (sub.text || '');
     const cleanText = rawText.replace(/\r?\n/g, '\\N');
     const durMs = Math.max(100, Math.round(((sub.end || 0) - (sub.start || 0)) * 1000));
     const maxSideMs = (animIn !== 'none' && animOut !== 'none') ? Math.floor(durMs / 2) : durMs;
@@ -567,7 +564,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         return tokTags ? `{${tokTags}}${tok}` : tok;
       }).join('');
 
-      return `Dialogue: 0,${formatAssTime(sub.start)},${formatAssTime(sub.end)},CapCutStyle,,0,0,0,,{\\pos(${posX},${posY})}${animatedBody}`;
+      events.push(`Dialogue: 0,${formatAssTime(sub.start)},${formatAssTime(sub.end)},${styleName},,0,0,0,,{\\pos(${posX},${posY})}${animatedBody}`);
+      return;
     }
 
     let tags = '';
@@ -596,10 +594,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       tags += `\\fad(${fadIn},${fadOut})`;
     }
 
-    return `Dialogue: 0,${formatAssTime(sub.start)},${formatAssTime(sub.end)},CapCutStyle,,0,0,0,,{${tags}}${cleanText}`;
-  }).join('\n');
+    events.push(`Dialogue: 0,${formatAssTime(sub.start)},${formatAssTime(sub.end)},${styleName},,0,0,0,,{${tags}}${cleanText}`);
+  });
 
-  return header + events;
+  const header = `[Script Info]
+ScriptType: v4.00+
+PlayResX: ${playResW}
+PlayResY: ${playResH}
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+${styleLines.join('\n')}
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`;
+
+  return header + events.join('\n');
 }
 
 function buildFfmpegPiecewiseExpr(keyframes, fallbackValue, scaleFactor = 1, timeOffset = 0) {
@@ -812,12 +824,6 @@ export function executeRender({
       : 0;
     const effectiveDuration = Math.max(baseTrackDuration, maxOverlayEnd, maxAudioClipEnd, maxSubEnd);
 
-    let tempAssFile = null;
-    if (subtitles && subtitles.length > 0) {
-      tempAssFile = path.join(path.dirname(outputVideo), `subs_${Date.now()}.ass`);
-      fs.writeFileSync(tempAssFile, generateAssContent(subtitles, subtitleStyle), 'utf-8');
-    }
-
     // Dimensions based on targetAspect
     let canvasW = 0;
     let canvasH = 0;
@@ -829,6 +835,16 @@ export function executeRender({
       canvasW = 1080; canvasH = 1080;
     } else if (targetAspect === '4:5') {
       canvasW = 1080; canvasH = 1350;
+    }
+
+    let tempAssFile = null;
+    if (subtitles && subtitles.length > 0) {
+      tempAssFile = path.join(path.dirname(outputVideo), `subs_${Date.now()}.ass`);
+      fs.writeFileSync(
+        tempAssFile,
+        generateAssContent(subtitles, subtitleStyle, canvasW > 0 ? canvasW : 1920, canvasH > 0 ? canvasH : 1080),
+        'utf-8'
+      );
     }
 
     const filterParts = [];
