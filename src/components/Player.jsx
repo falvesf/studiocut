@@ -76,11 +76,13 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
     pendingAudioSyncRef.current = { targetSrcTime, speed };
 
     const nowMs = Date.now();
-    const shouldSeek = isNewAudio || !isPlaying || (drift > 0.45 && nowMs - lastAudioSeekTimeRef.current > 450);
-    if (audioEl.readyState >= 1 && !audioEl.seeking && shouldSeek) {
+    const shouldSeek = isNewAudio || !isPlaying || (drift > 0.08 && nowMs - lastAudioSeekTimeRef.current > 250);
+    if (audioEl.readyState >= 1 && shouldSeek && (!audioEl.seeking || isNewAudio)) {
       try {
-        audioEl.currentTime = targetSrcTime;
-        lastAudioSeekTimeRef.current = nowMs;
+        if (Math.abs(audioEl.currentTime - targetSrcTime) > 0.02) {
+          audioEl.currentTime = targetSrcTime;
+          lastAudioSeekTimeRef.current = nowMs;
+        }
       } catch (e) { }
     }
 
@@ -125,7 +127,9 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
       } else if (audioCtxRef.current.state === 'suspended') {
         audioCtxRef.current.resume().catch(() => { });
       }
-      audioEl.play().catch(() => { });
+      if (!audioEl.seeking) {
+        audioEl.play().catch(() => { });
+      }
     } else if (!isPlaying && !audioEl.paused) {
       audioEl.pause();
     }
@@ -137,6 +141,11 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
       data-track-audio="true"
       className="hidden"
       preload="auto"
+      onSeeked={(e) => {
+        if (isPlaying && e.currentTarget.paused) {
+          e.currentTarget.play().catch(() => { });
+        }
+      }}
       onLoadedMetadata={(e) => {
         const el = e.currentTarget;
         const pending = pendingAudioSyncRef.current;
