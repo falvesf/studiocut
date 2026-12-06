@@ -681,6 +681,7 @@ export function executeRender({
   resolution = 'original',
   totalDuration = 0,
   useNvenc = true,
+  outputFormat = 'mp4',
   onProgress = () => {}
 }) {
   return new Promise(async (resolve, reject) => {
@@ -1366,31 +1367,59 @@ export function executeRender({
     }
 
     args.push('-filter_complex', filterParts.join(';'));
-    args.push('-map', `[${currentVTarget}]`);
+    const fmt = String(outputFormat || 'mp4').toLowerCase();
+    const isAudioOnly = ['mp3', 'wav', 'ogg', 'm4a'].includes(fmt);
+    const hasAnyAudioOut = hasOriginalAudio || audioInputIdx !== -1 || audioClipLabels.length > 0;
 
-    if (hasOriginalAudio || audioInputIdx !== -1 || audioClipLabels.length > 0) {
-      args.push('-map', `[${currentATarget}]`);
-      args.push('-c:a', 'aac', '-b:a', '192k');
-    } else {
-      args.push('-an');
-    }
-
-    if (useNvenc && hw.isHardwareAccelerated) {
-      if (hw.encoderType === 'nvenc') {
-        args.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '21', '-b:v', '0');
-      } else if (hw.encoderType === 'qsv') {
-        args.push('-c:v', 'h264_qsv', '-global_quality', '22', '-preset', 'medium');
-      } else if (hw.encoderType === 'amf') {
-        args.push('-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '22', '-qp_p', '22');
-      } else {
-        args.push('-c:v', 'libx264', '-preset', 'fast', '-crf', '21');
+    if (isAudioOnly) {
+      if (!hasAnyAudioOut) {
+        return reject(new Error('O projeto não possui nenhuma faixa de áudio para exportar em formato de áudio.'));
+      }
+      args.push('-map', `[${currentATarget}]`, '-vn');
+      if (fmt === 'mp3') {
+        args.push('-c:a', 'libmp3lame', '-b:a', '320k');
+      } else if (fmt === 'wav') {
+        args.push('-c:a', 'pcm_s16le');
+      } else if (fmt === 'ogg') {
+        args.push('-c:a', 'libvorbis', '-q:a', '6');
+      } else if (fmt === 'm4a') {
+        args.push('-c:a', 'aac', '-b:a', '256k');
       }
     } else {
-      args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '20');
+      args.push('-map', `[${currentVTarget}]`);
+
+      if (hasAnyAudioOut) {
+        args.push('-map', `[${currentATarget}]`);
+        if (fmt === 'webm') {
+          args.push('-c:a', 'libopus', '-b:a', '192k');
+        } else {
+          args.push('-c:a', 'aac', '-b:a', '192k');
+        }
+      } else {
+        args.push('-an');
+      }
+
+      if (fmt === 'webm') {
+        args.push('-c:v', 'libvpx-vp9', '-crf', '30', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '4');
+      } else if (useNvenc && hw.isHardwareAccelerated) {
+        if (hw.encoderType === 'nvenc') {
+          args.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '21', '-b:v', '0');
+        } else if (hw.encoderType === 'qsv') {
+          args.push('-c:v', 'h264_qsv', '-global_quality', '22', '-preset', 'medium');
+        } else if (hw.encoderType === 'amf') {
+          args.push('-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '22', '-qp_p', '22');
+        } else {
+          args.push('-c:v', 'libx264', '-preset', 'fast', '-crf', '21');
+        }
+      } else {
+        args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '20');
+      }
     }
 
     args.push('-t', String(effectiveDuration));
-    args.push('-movflags', '+faststart');
+    if (fmt === 'mp4' || fmt === 'mov' || fmt === 'm4a') {
+      args.push('-movflags', '+faststart');
+    }
     args.push(outputVideo);
 
     const ffmpegProc = spawn(getFFmpegPath(), args);

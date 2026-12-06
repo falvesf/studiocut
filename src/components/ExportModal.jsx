@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Download,
@@ -13,6 +13,7 @@ import {
 
 export default function ExportModal({
   isOpen,
+  projectName = '',
   onClose,
   onResetResult = () => {},
   onStartRender,
@@ -23,6 +24,76 @@ export default function ExportModal({
 }) {
   const [resolution, setResolution] = useState('original');
   const [useHardware, setUseHardware] = useState(true);
+  const [format, setFormat] = useState('mp4');
+  const [exportFilename, setExportFilename] = useState('');
+  const [isSavingFile, setIsSavingFile] = useState(false);
+
+  const VIDEO_FORMATS = [
+    { id: 'mp4', label: 'MP4', desc: 'Universal' },
+    { id: 'mkv', label: 'MKV', desc: 'Matroska' },
+    { id: 'mov', label: 'MOV', desc: 'QuickTime' },
+    { id: 'webm', label: 'WEBM', desc: 'Web VP9' }
+  ];
+  const AUDIO_FORMATS = [
+    { id: 'mp3', label: 'MP3', desc: '320 kbps' },
+    { id: 'wav', label: 'WAV', desc: 'Sem perdas' },
+    { id: 'ogg', label: 'OGG', desc: 'Vorbis' },
+    { id: 'm4a', label: 'M4A', desc: 'AAC' }
+  ];
+  const isAudioOnly = ['mp3', 'wav', 'ogg', 'm4a'].includes(format);
+
+  useEffect(() => {
+    if (isOpen) {
+      const defaultName = projectName && projectName !== 'Sem título' ? projectName : '';
+      setExportFilename(defaultName);
+    }
+  }, [isOpen, projectName]);
+
+  const handleSaveToDisk = async () => {
+    if (!renderedResult?.url) return;
+    const suggestedName = renderedResult.filename || `StudioCut_Export.${format}`;
+    const ext = (suggestedName.split('.').pop() || format || 'mp4').toLowerCase();
+    const mimeMap = {
+      mp4: 'video/mp4',
+      mkv: 'video/x-matroska',
+      mov: 'video/quicktime',
+      webm: 'video/webm',
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav',
+      ogg: 'audio/ogg',
+      m4a: 'audio/mp4'
+    };
+    if (typeof window.showSaveFilePicker === 'function') {
+      try {
+        const fileHandle = await window.showSaveFilePicker({
+          suggestedName,
+          types: [{ description: `Arquivo ${ext.toUpperCase()}`, accept: { [mimeMap[ext] || 'application/octet-stream']: [`.${ext}`] } }]
+        });
+        setIsSavingFile(true);
+        const res = await fetch(renderedResult.url);
+        const writable = await fileHandle.createWritable();
+        if (res.body && res.body.pipeTo) {
+          await res.body.pipeTo(writable);
+        } else {
+          const blob = await res.blob();
+          await writable.write(blob);
+          await writable.close();
+        }
+        setIsSavingFile(false);
+        return;
+      } catch (err) {
+        setIsSavingFile(false);
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    // Fallback for browsers without File System Access API
+    const a = document.createElement('a');
+    a.href = renderedResult.url;
+    a.download = suggestedName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
 
   if (!isOpen) return null;
 
@@ -102,24 +173,32 @@ export default function ExportModal({
                 </div>
               </div>
 
-              {/* Finished Video Preview */}
-              <div className="aspect-video bg-black rounded-lg overflow-hidden border border-slate-800 shadow">
-                <video
-                  src={renderedResult.url}
-                  controls
-                  className="w-full h-full object-contain"
-                />
-              </div>
+              {/* Finished Media Preview */}
+              {/\.(mp3|wav|ogg|m4a)$/i.test(renderedResult.filename || '') ? (
+                <div className="p-4 bg-slate-900 rounded-xl border border-slate-800 flex flex-col items-center gap-2">
+                  <span className="text-[11px] font-semibold text-emerald-300">{renderedResult.filename}</span>
+                  <audio src={renderedResult.url} controls className="w-full" />
+                </div>
+              ) : (
+                <div className="aspect-video bg-black rounded-lg overflow-hidden border border-slate-800 shadow">
+                  <video
+                    src={renderedResult.url}
+                    controls
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              )}
 
               <div className="flex gap-2 pt-2">
-                <a
-                  href={renderedResult.url}
-                  download={renderedResult.filename}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 text-white font-bold text-center flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 cursor-pointer"
+                <button
+                  type="button"
+                  disabled={isSavingFile}
+                  onClick={handleSaveToDisk}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 text-white font-bold text-center flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 cursor-pointer disabled:opacity-60"
                 >
-                  <Download className="w-4 h-4" />
-                  <span>Baixar Vídeo Final (MP4)</span>
-                </a>
+                  <FolderOpen className="w-4 h-4" />
+                  <span>{isSavingFile ? 'Salvando arquivo...' : 'Salvar Arquivo em...'}</span>
+                </button>
 
                 <button
                   onClick={onResetResult}
@@ -141,7 +220,70 @@ export default function ExportModal({
           ) : (
             /* Configure Settings Before Export */
             <div className="space-y-4">
+              {/* Custom Output Filename */}
+              <div>
+                <label className="block font-bold text-slate-300 mb-1.5">
+                  Nome do Arquivo de Exportação:
+                </label>
+                <div className="flex items-center bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 focus-within:border-indigo-500">
+                  <input
+                    type="text"
+                    value={exportFilename}
+                    onChange={(e) => setExportFilename(e.target.value)}
+                    placeholder="Ex: formatura_pre_ii_parte1"
+                    className="flex-1 bg-transparent text-slate-100 placeholder:text-slate-500 outline-none text-xs"
+                  />
+                  <span className="text-[11px] font-mono text-slate-500 ml-2">.{format}</span>
+                </div>
+              </div>
+
+              {/* Format Selector (Video & Audio-Only) */}
+              <div className="space-y-2">
+                <label className="block font-bold text-slate-300">
+                  Formato de Saída:
+                </label>
+                <div className="space-y-1.5">
+                  <div className="text-[10px] text-slate-400 font-semibold">Vídeo Completo</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {VIDEO_FORMATS.map(f => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFormat(f.id)}
+                        className={`py-1.5 px-2 rounded-lg border text-center transition cursor-pointer ${
+                          format === f.id
+                            ? 'bg-indigo-600/25 border-indigo-500 text-white'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="font-bold text-[11px]">{f.label}</div>
+                        <div className="text-[9px] text-slate-500">{f.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-semibold pt-1">Somente Faixa de Áudio</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {AUDIO_FORMATS.map(f => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFormat(f.id)}
+                        className={`py-1.5 px-2 rounded-lg border text-center transition cursor-pointer ${
+                          format === f.id
+                            ? 'bg-emerald-600/25 border-emerald-500 text-emerald-200'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="font-bold text-[11px]">{f.label}</div>
+                        <div className="text-[9px] text-slate-500">{f.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               {/* Resolution options */}
+              {!isAudioOnly && (
               <div>
                 <label className="block font-bold text-slate-300 mb-2">
                   Resolução de Saída:
@@ -163,8 +305,10 @@ export default function ExportModal({
                   ))}
                 </div>
               </div>
+              )}
 
               {/* Hardware Acceleration info */}
+              {!isAudioOnly && (
               <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className={`p-1.5 rounded-lg ${isHw ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-700/20 text-slate-400'}`}>
@@ -189,10 +333,11 @@ export default function ExportModal({
                   className="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0 cursor-pointer h-4 w-4"
                 />
               </div>
+              )}
 
               <div className="pt-2">
                 <button
-                  onClick={() => onStartRender({ resolution, useNvenc: useHardware })}
+                  onClick={() => onStartRender({ resolution, useNvenc: useHardware, format, filename: exportFilename.trim() })}
                   className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white font-bold text-sm shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4 text-cyan-200" />

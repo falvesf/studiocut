@@ -1300,6 +1300,8 @@ export default function App() {
           subtitleStyle,
           resolution: exportSettings.resolution,
           useNvenc: exportSettings.useNvenc,
+          format: exportSettings.format || 'mp4',
+          filename: exportSettings.filename || '',
           totalDuration: duration
         })
       });
@@ -1816,6 +1818,7 @@ export default function App() {
       {/* Export Modal */}
       <ExportModal
         isOpen={isExportOpen}
+        projectName={projectName}
         onClose={() => {
           setIsExportOpen(false);
           if (!isRendering) setRenderedResult(null);

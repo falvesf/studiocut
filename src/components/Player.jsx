@@ -23,20 +23,68 @@ function isImageClip(clip) {
   return /\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(target);
 }
 
+// Shared Web Audio API context & decoded AudioBuffer cache for sample-accurate playback
+let sharedAudioCtx = null;
+const decodedAudioCache = new Map(); // url -> Promise<AudioBuffer> | AudioBuffer
+
+function getSharedAudioContext() {
+  if (!sharedAudioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) sharedAudioCtx = new Ctx();
+  }
+  return sharedAudioCtx;
+}
+
+function loadDecodedAudioBuffer(url) {
+  if (!url) return Promise.resolve(null);
+  const cached = decodedAudioCache.get(url);
+  if (cached) return Promise.resolve(cached);
+
+  const ctx = getSharedAudioContext();
+  if (!ctx) return Promise.resolve(null);
+
+  const promise = fetch(url)
+    .then(res => res.arrayBuffer())
+    .then(buf => ctx.decodeAudioData(buf))
+    .then(audioBuf => {
+      decodedAudioCache.set(url, audioBuf);
+      return audioBuf;
+    })
+    .catch(() => {
+      decodedAudioCache.delete(url);
+      return null;
+    });
+  decodedAudioCache.set(url, promise);
+  return promise;
+}
+
 function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }) {
   const audioRef = useRef(null);
   const prevAudioClipIdRef = useRef(null);
   const lastAudioSeekTimeRef = useRef(0);
   const pendingAudioSyncRef = useRef(null);
-  const audioCtxRef = useRef(null);
-  const audioGainRef = useRef(null);
+  const [bufferVersion, setBufferVersion] = useState(0);
+  const webNodeRef = useRef(null); // { source, gain, clipId, url, startCtxTime, startTimelineTime, startSrcTime, speed }
+
+  const stopWebAudioNode = () => {
+    if (webNodeRef.current) {
+      try { webNodeRef.current.source.stop(); } catch {}
+      try { webNodeRef.current.source.disconnect(); } catch {}
+      try { webNodeRef.current.gain.disconnect(); } catch {}
+      webNodeRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => stopWebAudioNode();
+  }, []);
 
   useEffect(() => {
     const audioEl = audioRef.current;
-    if (!audioEl) return;
 
     if (track?.muted) {
-      if (!audioEl.paused) audioEl.pause();
+      stopWebAudioNode();
+      if (audioEl && !audioEl.paused) audioEl.pause();
       prevAudioClipIdRef.current = null;
       return;
     }
@@ -49,42 +97,17 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
     });
 
     if (!activeAudio) {
-      if (!audioEl.paused) audioEl.pause();
+      stopWebAudioNode();
+      if (audioEl && !audioEl.paused) audioEl.pause();
       prevAudioClipIdRef.current = null;
       return;
     }
 
-    if (audioEl.dataset.srcUrl !== activeAudio.url) {
-      audioEl.dataset.srcUrl = activeAudio.url;
-      audioEl.src = activeAudio.url;
-      audioEl.load();
-    }
-
     const speed = activeAudio.speed || 1.0;
-    audioEl.preservesPitch = true;
-    if (Math.abs(audioEl.playbackRate - speed) > 0.01) {
-      audioEl.playbackRate = speed;
-    }
-
     const aStart = activeAudio.timelineStart ?? 0;
     const aDur = Math.max(0.05, (activeAudio.end - activeAudio.start) / speed);
     const elapsedInClip = Math.max(0, currentTime - aStart);
     const targetSrcTime = activeAudio.start + elapsedInClip * speed;
-    const drift = Math.abs(audioEl.currentTime - targetSrcTime);
-    const isNewAudio = prevAudioClipIdRef.current !== activeAudio.id;
-    prevAudioClipIdRef.current = activeAudio.id;
-    pendingAudioSyncRef.current = { targetSrcTime, speed };
-
-    const nowMs = Date.now();
-    const shouldSeek = isNewAudio || !isPlaying || (drift > 0.08 && nowMs - lastAudioSeekTimeRef.current > 250);
-    if (audioEl.readyState >= 1 && shouldSeek && (!audioEl.seeking || isNewAudio)) {
-      try {
-        if (Math.abs(audioEl.currentTime - targetSrcTime) > 0.02) {
-          audioEl.currentTime = targetSrcTime;
-          lastAudioSeekTimeRef.current = nowMs;
-        }
-      } catch (e) { }
-    }
 
     const baseVol = activeAudio.volume !== undefined ? activeAudio.volume : audioVolume;
     let vol = evaluateKeyframes(activeAudio.keyframes?.volume, elapsedInClip, baseVol);
@@ -99,41 +122,117 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
     }
     const clampedGain = Math.min(2, Math.max(0, vol));
 
-    if (audioGainRef.current && audioCtxRef.current) {
-      try {
-        audioGainRef.current.gain.setValueAtTime(clampedGain, audioCtxRef.current.currentTime);
-      } catch {
-        audioGainRef.current.gain.value = clampedGain;
-      }
-      audioEl.volume = 1;
-    } else {
-      audioEl.volume = Math.min(1, clampedGain);
+    // Check if decoded AudioBuffer is ready for sample-accurate Web Audio playback
+    const cached = decodedAudioCache.get(activeAudio.url);
+    const decodedBuf = cached && typeof cached.getChannelData === 'function' ? cached : null;
+    if (!cached) {
+      loadDecodedAudioBuffer(activeAudio.url).then(buf => {
+        if (buf) setBufferVersion(v => v + 1);
+      });
     }
 
-    if (isPlaying && audioEl.paused) {
-      if (!audioCtxRef.current) {
-        try {
-          const Ctx = window.AudioContext || window.webkitAudioContext;
-          const ctx = new Ctx();
-          const source = ctx.createMediaElementSource(audioEl);
-          const gain = ctx.createGain();
-          gain.gain.value = clampedGain;
-          source.connect(gain);
-          gain.connect(ctx.destination);
-          audioCtxRef.current = ctx;
-          audioGainRef.current = gain;
-          audioEl.volume = 1;
-        } catch (e) { }
-      } else if (audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => { });
+    if (decodedBuf) {
+      // Web Audio sample-accurate mode: pause fallback <audio> if active
+      if (audioEl && !audioEl.paused) audioEl.pause();
+
+      if (!isPlaying) {
+        stopWebAudioNode();
+        prevAudioClipIdRef.current = activeAudio.id;
+        return;
       }
+
+      const ctx = getSharedAudioContext();
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+
+      const curNode = webNodeRef.current;
+      let needRestart = !curNode || curNode.url !== activeAudio.url || Math.abs(curNode.speed - speed) > 0.01;
+      if (!needRestart && curNode) {
+        const expectedSrcTime = curNode.startSrcTime + (ctx.currentTime - curNode.startCtxTime) * curNode.speed;
+        const drift = Math.abs(expectedSrcTime - targetSrcTime);
+        if (drift > 0.06) {
+          needRestart = true;
+        }
+      }
+
+      if (needRestart && ctx) {
+        stopWebAudioNode();
+        const source = ctx.createBufferSource();
+        source.buffer = decodedBuf;
+        source.playbackRate.value = speed;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(clampedGain, ctx.currentTime);
+        source.connect(gain);
+        gain.connect(ctx.destination);
+        const safeOffset = Math.max(0, Math.min(decodedBuf.duration - 0.01, targetSrcTime));
+        try {
+          source.start(0, safeOffset);
+          webNodeRef.current = {
+            source,
+            gain,
+            clipId: activeAudio.id,
+            url: activeAudio.url,
+            startCtxTime: ctx.currentTime,
+            startTimelineTime: currentTime,
+            startSrcTime: safeOffset,
+            speed
+          };
+        } catch {}
+      } else if (curNode && ctx) {
+        curNode.clipId = activeAudio.id;
+        try {
+          curNode.gain.gain.setValueAtTime(clampedGain, ctx.currentTime);
+        } catch {
+          curNode.gain.gain.value = clampedGain;
+        }
+      }
+
+      prevAudioClipIdRef.current = activeAudio.id;
+      return;
+    }
+
+    // Fallback HTML5 <audio> while AudioBuffer is still decoding
+    stopWebAudioNode();
+    if (!audioEl) return;
+
+    if (audioEl.dataset.srcUrl !== activeAudio.url) {
+      audioEl.dataset.srcUrl = activeAudio.url;
+      audioEl.src = activeAudio.url;
+      audioEl.load();
+    }
+
+    audioEl.preservesPitch = true;
+    if (Math.abs(audioEl.playbackRate - speed) > 0.01) {
+      audioEl.playbackRate = speed;
+    }
+
+    const drift = Math.abs(audioEl.currentTime - targetSrcTime);
+    const isNewAudio = prevAudioClipIdRef.current !== activeAudio.id;
+    prevAudioClipIdRef.current = activeAudio.id;
+    pendingAudioSyncRef.current = { targetSrcTime, speed };
+
+    const nowMs = Date.now();
+    const shouldSeek = !isPlaying || (isNewAudio && drift > 0.06) || (drift > 0.08 && nowMs - lastAudioSeekTimeRef.current > 250);
+    if (audioEl.readyState >= 1 && shouldSeek && (!audioEl.seeking || isNewAudio)) {
+      try {
+        if (Math.abs(audioEl.currentTime - targetSrcTime) > 0.02) {
+          audioEl.currentTime = targetSrcTime;
+          lastAudioSeekTimeRef.current = nowMs;
+        }
+      } catch (e) { }
+    }
+
+    audioEl.volume = Math.min(1, clampedGain);
+
+    if (isPlaying && audioEl.paused) {
       if (!audioEl.seeking) {
         audioEl.play().catch(() => { });
       }
     } else if (!isPlaying && !audioEl.paused) {
       audioEl.pause();
     }
-  }, [currentTime, isPlaying, clips, track?.muted, audioVolume]);
+  }, [currentTime, isPlaying, clips, track?.muted, audioVolume, bufferVersion]);
 
   return (
     <audio

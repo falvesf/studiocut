@@ -3129,7 +3129,7 @@ export default function Timeline({
           {/* GLOBAL NEEDLE / SCRUBBER (Agulha Amarela atravessando todas as camadas) */}
           {timelineViewDuration > 0 && (
             <div
-              className="absolute top-0 bottom-0 pointer-events-none z-40 transition-none flex flex-col items-center"
+              className="absolute top-0 bottom-0 -translate-x-1/2 pointer-events-none z-40 transition-none flex flex-col items-center"
               style={{ left: `${currentPercent}%` }}
             >
               {/* Needle Head */}

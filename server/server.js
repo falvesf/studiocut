@@ -610,12 +610,16 @@ app.post('/api/render', async (req, res) => {
 
   sendEvent('status', { message: 'Iniciando renderização...' });
 
-  const outFilename = `StudioCut_Export_${Date.now()}.mp4`;
+  const ALLOWED_FORMATS = new Set(['mp4', 'mkv', 'mov', 'webm', 'mp3', 'wav', 'ogg', 'm4a']);
+  const fmt = ALLOWED_FORMATS.has(String(options.format || '').toLowerCase()) ? String(options.format).toLowerCase() : 'mp4';
+  const rawName = String(options.filename || '').trim().replace(/\.(mp4|mkv|mov|webm|mp3|wav|ogg|m4a)$/i, '').replace(/[\\/:*?"<>|]+/g, '_').trim();
+  const outFilename = rawName ? `${rawName}.${fmt}` : `StudioCut_Export_${Date.now()}.${fmt}`;
   const outputVideo = path.join(OUTPUT_DIR, outFilename);
 
   try {
     const result = await executeRender({
       ...options,
+      outputFormat: fmt,
       outputVideo,
       onProgress: (prog) => {
         sendEvent('progress', prog);
