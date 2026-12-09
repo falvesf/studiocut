@@ -28,12 +28,19 @@ export default function SubtitlesPanel({
   subtitleStyle,
   setSubtitleStyle,
   videoPath,
+  clips = [],
+  selectedClipId = null,
+  audioClips = [],
+  selectedAudioClipId = null,
   currentTime,
   setCurrentTime,
   videoRef
 }) {
   const { showAlert } = useDialog();
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [transcribeLang, setTranscribeLang] = useState('auto');
+  const [transcribeSource, setTranscribeSource] = useState('auto'); // 'auto' | 'audio' | 'clip' | 'video'
+  const [transcribeRhythm, setTranscribeRhythm] = useState('music'); // 'phrase' | 'music' | 'karaoke'
   const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
   const [fontSearch, setFontSearch] = useState('');
   const [savedFontBeforeHover, setSavedFontBeforeHover] = useState(null);
@@ -136,20 +143,82 @@ export default function SubtitlesPanel({
   };
 
   const handleTranscribe = async () => {
-    if (!videoPath) return;
-    setIsTranscribing(true);
+    const selAudio = audioClips.find(a => a.id === selectedAudioClipId) || audioClips[0] || null;
+    const selClip = clips.find(c => c.id === selectedClipId) || clips[0] || null;
 
+    let targetPath = videoPath;
+    let start = null;
+    let end = null;
+    let timelineOffset = 0;
+
+    if (transcribeSource === 'audio' || (transcribeSource === 'auto' && selAudio && !selClip)) {
+      if (selAudio) {
+        targetPath = selAudio.path || selAudio.url;
+        start = selAudio.start ?? 0;
+        end = selAudio.end ?? null;
+        timelineOffset = selAudio.timelineStart ?? 0;
+      }
+    } else if (transcribeSource === 'clip' || (transcribeSource === 'auto' && selClip)) {
+      if (selClip) {
+        targetPath = selClip.videoPath || videoPath;
+        start = selClip.start ?? 0;
+        end = selClip.end ?? null;
+        timelineOffset = selClip.timelineStart ?? 0;
+      }
+    }
+
+    if (!targetPath) {
+      showAlert('Nenhum vídeo ou áudio disponível na linha do tempo para transcrever.');
+      return;
+    }
+
+    setIsTranscribing(true);
     try {
+      const maxLen = transcribeRhythm === 'phrase' ? 0 : (transcribeRhythm === 'karaoke' ? 24 : 30);
       const res = await fetch('/api/transcribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePath: videoPath, language: 'pt' })
+        body: JSON.stringify({
+          filePath: targetPath,
+          language: transcribeLang,
+          start,
+          end,
+          timelineOffset,
+          maxLen
+        })
       });
       const data = await res.json();
-      if (data.success && data.subtitles) {
-        setSubtitles(data.subtitles);
+      if (data.success && data.subtitles && data.subtitles.length > 0) {
+        let generated = data.subtitles;
+        if (transcribeRhythm === 'music') {
+          generated = generated.map(s => ({
+            ...s,
+            style: {
+              ...(s.style || {}),
+              animIn: 'pop_in',
+              animOut: 'fade_out',
+              animGranularity: 'word',
+              animInDuration: 0.35,
+              animOutDuration: 0.25
+            }
+          }));
+        } else if (transcribeRhythm === 'karaoke') {
+          generated = generated.map(s => ({
+            ...s,
+            style: {
+              ...(s.style || {}),
+              animIn: 'typewriter',
+              animOut: 'fade_out',
+              animGranularity: 'char',
+              animInDuration: Math.max(0.4, (s.end - s.start) * 0.7),
+              animOutDuration: 0.2
+            }
+          }));
+        }
+        setSubtitles(generated);
+        setSelectedSubtitleId(generated[0]?.id || null);
       } else {
-        showAlert('Nenhuma legenda detectada ou erro na transcrição.');
+        showAlert(data.error || 'Nenhuma fala ou canto detectado neste trecho de áudio.');
       }
     } catch (err) {
       showAlert('Erro na transcrição Whisper: ' + err.message);
@@ -221,20 +290,64 @@ export default function SubtitlesPanel({
       </div>
 
       {/* AI Whisper Transcription Button */}
-      <div className="bg-gradient-to-r from-indigo-950/40 via-purple-950/30 to-indigo-950/40 border border-indigo-500/40 p-3.5 rounded-xl space-y-2">
+      <div className="bg-gradient-to-r from-indigo-950/40 via-purple-950/30 to-indigo-950/40 border border-indigo-500/40 p-3.5 rounded-xl space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-bold text-indigo-300">
             <Sparkles className="w-4 h-4 text-cyan-400 animate-pulse" />
-            <span>Auto-Legendas (Whisper Local)</span>
+            <span>Auto-Legendas (Whisper IA)</span>
           </div>
           <span className="text-[10px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 rounded font-bold uppercase">
-            Whisper Local / Sem Custos
+            Offline / GPU
           </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <div>
+            <label className="text-[10px] text-slate-400 block mb-0.5">Idioma</label>
+            <select
+              value={transcribeLang}
+              onChange={(e) => setTranscribeLang(e.target.value)}
+              className="w-full bg-slate-900 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[10px]"
+            >
+              <option value="auto">Auto-detectar</option>
+              <option value="pt">Português</option>
+              <option value="en">Inglês</option>
+              <option value="es">Espanhol</option>
+              <option value="fr">Francês</option>
+              <option value="it">Italiano</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 block mb-0.5">Fonte do Áudio</label>
+            <select
+              value={transcribeSource}
+              onChange={(e) => setTranscribeSource(e.target.value)}
+              className="w-full bg-slate-900 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[10px]"
+            >
+              <option value="auto">Automático (Selecionado)</option>
+              <option value="audio">Faixa de Áudio</option>
+              <option value="clip">Trecho de Vídeo</option>
+              <option value="video">Vídeo Principal</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[10px] text-slate-400 block mb-0.5">Ritmo & Animação Automática</label>
+          <select
+            value={transcribeRhythm}
+            onChange={(e) => setTranscribeRhythm(e.target.value)}
+            className="w-full bg-slate-900 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[10px]"
+          >
+            <option value="music">Ritmo Dinâmico / Música (Palavra + Pop)</option>
+            <option value="karaoke">Karaokê (Letra por Letra)</option>
+            <option value="phrase">Frases Completas (Padrão)</option>
+          </select>
         </div>
 
         <button
           onClick={handleTranscribe}
-          disabled={isTranscribing || !videoPath}
+          disabled={isTranscribing || (!videoPath && audioClips.length === 0 && clips.length === 0)}
           className="w-full py-2.5 px-3 rounded-lg bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold transition flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 cursor-pointer disabled:opacity-50"
         >
           {isTranscribing ? (

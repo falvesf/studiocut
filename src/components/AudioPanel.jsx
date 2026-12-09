@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Volume2, VolumeX, Music, Upload, Trash2, Repeat, Scissors, Sparkles, RefreshCw, Gauge } from 'lucide-react';
+import { Volume2, VolumeX, Music, Upload, Trash2, Repeat, Scissors, Sparkles, RefreshCw, Gauge, MicOff } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
 import KeyframeControl from './KeyframeControl.jsx';
 import { evaluateKeyframes, upsertKeyframe, removeKeyframeNear } from '../utils/keyframeHelper.js';
@@ -36,6 +36,8 @@ export default function AudioPanel({
   const fileInputRef = useRef(null);
   const { showAlert } = useDialog();
   const [isExtracting, setIsExtracting] = useState(false);
+  const [isRemovingVocals, setIsRemovingVocals] = useState(false);
+  const [vocalMode, setVocalMode] = useState('pro');
 
   const selectedClipIndex = clips.findIndex(c => c.id === selectedClipId);
   const selectedClip = clips[selectedClipIndex] || clips[0];
@@ -234,6 +236,77 @@ export default function AudioPanel({
     }
   };
 
+  // One-click Vocal Remover -> creates instrumental playback track synced to timeline
+  const handleRemoveVocals = async () => {
+    const useAudioClip = Boolean(selectedAudioClip && (selectedAudioClip.path || selectedAudioClip.url));
+    const targetPath = useAudioClip
+      ? (selectedAudioClip.path || selectedAudioClip.url)
+      : (selectedClip?.videoPath || videoPath);
+    if (!targetPath) {
+      showAlert('Selecione um vídeo ou faixa de áudio para remover o vocal.');
+      return;
+    }
+
+    setIsRemovingVocals(true);
+    try {
+      const start = useAudioClip ? (selectedAudioClip.start ?? 0) : (selectedClip?.start ?? 0);
+      const end = useAudioClip ? (selectedAudioClip.end ?? null) : (selectedClip?.end ?? null);
+      const tStart = useAudioClip
+        ? (selectedAudioClip.timelineStart ?? 0)
+        : (selectedClip?.timelineStart ?? 0);
+
+      const res = await fetch('/api/remove-vocals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filePath: targetPath, start, end, mode: vocalMode })
+      });
+      const data = await res.json();
+      if (!data.success) {
+        showAlert('Erro ao remover vocal: ' + (data.error || 'Falha desconhecida'));
+        return;
+      }
+
+      const dur = data.duration || (end && end > start ? end - start : 10);
+      const trackId = pickAvailableAudioTrackId(tStart, dur);
+      const sourceName = useAudioClip
+        ? (selectedAudioClip.name || 'Áudio')
+        : (selectedClip?.videoName || 'Vídeo');
+
+      const newAudioClip = {
+        id: `aclip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        audioTrackId: trackId,
+        name: `Playback: ${sourceName}`,
+        path: data.filePath,
+        url: data.audioUrl,
+        duration: dur,
+        start: 0,
+        end: dur,
+        timelineStart: tStart,
+        volume: 1.0,
+        speed: useAudioClip ? (selectedAudioClip.speed || 1.0) : (selectedClip?.speed || 1.0),
+        fadeIn: 0,
+        fadeOut: 0,
+        muted: false
+      };
+
+      setAudioClips(prev => [...prev, newAudioClip]);
+      setSelectedAudioClipId(newAudioClip.id);
+
+      // Mute source so only the instrumental playback is heard
+      if (useAudioClip) {
+        updateSelectedAudioClip({ muted: true });
+      } else if (selectedClip) {
+        updateSelectedClip({ muted: true, audioExtracted: true });
+      } else {
+        setMuteOriginal(true);
+      }
+    } catch (err) {
+      showAlert('Erro ao criar playback: ' + err.message);
+    } finally {
+      setIsRemovingVocals(false);
+    }
+  };
+
   return (
     <div className="space-y-4 text-xs">
       <div>
@@ -272,6 +345,60 @@ export default function AudioPanel({
             )}
             <span>Extrair Áudio</span>
           </button>
+        </div>
+      )}
+
+      {/* One-Click Playback / Vocal Remover */}
+      {(videoPath || selectedClip || selectedAudioClip) && (
+        <div className="bg-emerald-950/25 border border-emerald-500/40 p-3 rounded-xl space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-bold text-emerald-300 flex items-center gap-1.5">
+                <MicOff className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Criar Playback (Remover Vocal)</span>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                Remove a voz mantendo os instrumentos, muta o original e insere o playback sincronizado
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex bg-slate-900 rounded-lg p-0.5 border border-slate-800 text-[10px]">
+              <button
+                type="button"
+                onClick={() => setVocalMode('pro')}
+                className={`px-2 py-1 rounded font-semibold cursor-pointer transition ${
+                  vocalMode === 'pro' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Pro (Preserva Graves)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVocalMode('deep')}
+                className={`px-2 py-1 rounded font-semibold cursor-pointer transition ${
+                  vocalMode === 'deep' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Profundo
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRemoveVocals}
+              disabled={isRemovingVocals}
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-emerald-600/20 disabled:opacity-50"
+            >
+              {isRemovingVocals ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <MicOff className="w-3.5 h-3.5" />
+              )}
+              <span>{isRemovingVocals ? 'Processando...' : 'Gerar Playback'}</span>
+            </button>
+          </div>
         </div>
       )}
 

@@ -18,7 +18,8 @@ import {
   transcodeToWebCompatible,
   detectHardwareCapabilities,
   enhanceMediaWithAI,
-  getRealEsrganPath
+  getRealEsrganPath,
+  removeVocalsFromMedia
 } from './ffmpegHelper.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,11 +44,16 @@ const OUTPUT_DIR = path.join(USER_DATA_DIR, 'output');
 const MODELS_DIR = path.join(USER_DATA_DIR, 'models');
 const PROJECTS_DIR = path.join(USER_DATA_DIR, 'projects');
 
+const RESOURCES_WHISPER_MODEL = process.resourcesPath
+  ? path.join(process.resourcesPath, 'models', 'ggml-base.bin')
+  : null;
 const LEGACY_WHISPER_MODEL = path.join(ROOT_DIR, 'models', 'ggml-base.bin');
 const APPDATA_WHISPER_MODEL = path.join(MODELS_DIR, 'ggml-base.bin');
 const WHISPER_MODEL = fs.existsSync(APPDATA_WHISPER_MODEL)
   ? APPDATA_WHISPER_MODEL
-  : (fs.existsSync(LEGACY_WHISPER_MODEL) ? LEGACY_WHISPER_MODEL : APPDATA_WHISPER_MODEL);
+  : (RESOURCES_WHISPER_MODEL && fs.existsSync(RESOURCES_WHISPER_MODEL)
+    ? RESOURCES_WHISPER_MODEL
+    : (fs.existsSync(LEGACY_WHISPER_MODEL) ? LEGACY_WHISPER_MODEL : APPDATA_WHISPER_MODEL));
 
 [USER_DATA_DIR, UPLOADS_DIR, ELEMENTS_DIR, OUTPUT_DIR, MODELS_DIR, PROJECTS_DIR].forEach(dir => {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -451,11 +457,51 @@ app.get('/api/probe', async (req, res) => {
   }
 });
 
+// Helper to resolve either absolute path or /media/<filename> URL
+function resolveInputMediaPath(filePathOrUrl) {
+  if (!filePathOrUrl) return null;
+  if (fs.existsSync(filePathOrUrl)) return filePathOrUrl;
+  if (typeof filePathOrUrl === 'string' && filePathOrUrl.includes('/media/')) {
+    const fileName = decodeURIComponent(filePathOrUrl.split('/media/').pop().split('?')[0]);
+    const candidate = path.join(UPLOADS_DIR, fileName);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+// One-Click Vocal Remover / Playback Generator
+app.post('/api/remove-vocals', async (req, res) => {
+  const { filePath, start = 0, end = null, mode = 'pro' } = req.body;
+  const resolved = resolveInputMediaPath(filePath);
+  if (!resolved) {
+    return res.status(400).json({ error: 'Arquivo de mídia não encontrado para remover o vocal.' });
+  }
+
+  try {
+    const baseName = path.basename(resolved, path.extname(resolved)).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const outFileName = `playback_${baseName}_${Date.now()}.mp3`;
+    const outPath = path.join(UPLOADS_DIR, outFileName);
+    console.log(`[VocalRemover] Gerando playback (${mode}) de: ${resolved}`);
+    const info = await removeVocalsFromMedia(resolved, outPath, start, end, mode);
+    res.json({
+      success: true,
+      audioUrl: `/media/${outFileName}`,
+      filePath: outPath,
+      audioName: `Playback - ${path.basename(resolved, path.extname(resolved))}.mp3`,
+      duration: info.duration
+    });
+  } catch (err) {
+    console.error('[VocalRemover] Erro:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Whisper AI Transcription
 app.post('/api/transcribe', async (req, res) => {
-  const { filePath, language = 'pt' } = req.body;
-  if (!filePath || !fs.existsSync(filePath)) {
-    return res.status(400).json({ error: 'Arquivo de vídeo não encontrado' });
+  const { filePath, language = 'auto', start = null, end = null, timelineOffset = 0, maxLen = 0 } = req.body;
+  const resolved = resolveInputMediaPath(filePath);
+  if (!resolved) {
+    return res.status(400).json({ error: 'Arquivo de áudio/vídeo não encontrado' });
   }
 
   if (!fs.existsSync(WHISPER_MODEL)) {
@@ -463,8 +509,13 @@ app.post('/api/transcribe', async (req, res) => {
   }
 
   try {
-    console.log(`[Whisper] Iniciando transcrição de: ${filePath}`);
-    const subtitles = await transcribeWhisper(filePath, WHISPER_MODEL, language);
+    console.log(`[Whisper] Iniciando transcrição (${language}) de: ${resolved}`);
+    const subtitles = await transcribeWhisper(resolved, WHISPER_MODEL, language, {
+      startSec: start,
+      endSec: end,
+      timelineOffset,
+      maxLen
+    });
     console.log(`[Whisper] Transcrição concluída com ${subtitles.length} legendas`);
     res.json({ success: true, subtitles });
   } catch (err) {

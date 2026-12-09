@@ -1792,6 +1792,10 @@ export default function App() {
                 subtitleStyle={subtitleStyle}
                 setSubtitleStyle={setSubtitleStyle}
                 videoPath={videoPath}
+                clips={clips}
+                selectedClipId={selectedClipId}
+                audioClips={audioClips}
+                selectedAudioClipId={selectedAudioClipId}
                 currentTime={currentTime}
                 setCurrentTime={setCurrentTime}
                 videoRef={videoRef}

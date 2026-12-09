@@ -51,6 +51,13 @@
           "*.exe",
           "realesrgan/**/*"
         ]
+      },
+      {
+        "from": "models",
+        "to": "models",
+        "filter": [
+          "*.bin"
+        ]
       }
     ],
     "win": {

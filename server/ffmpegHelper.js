@@ -353,21 +353,28 @@ export function parseSrt(srtContent) {
   return subtitles;
 }
 
-export function transcribeWhisper(filePath, modelPath, language = 'pt') {
+export function transcribeWhisper(filePath, modelPath, language = 'auto', options = {}) {
   return new Promise((resolve, reject) => {
+    const { startSec = null, endSec = null, timelineOffset = 0, maxLen = 0 } = options || {};
     const tempSrt = path.join(path.dirname(filePath), `whisper_${Date.now()}.srt`);
-    const formattedModel = modelPath.replace(/\\/g, '/');
-    const formattedDest = tempSrt.replace(/\\/g, '/');
+    const formattedModel = modelPath.replace(/\\/g, '/').replace(/:/g, '\\:');
+    const formattedDest = tempSrt.replace(/\\/g, '/').replace(/:/g, '\\:');
 
-    const filterArg = `whisper=model=${formattedModel}:language=${language}:format=srt:destination=${formattedDest}`;
+    let filterArg = `whisper=model='${formattedModel}':language=${language || 'auto'}:format=srt:destination='${formattedDest}'`;
+    if (maxLen > 0) {
+      filterArg += `:max_len=${Math.round(maxLen)}`;
+    }
 
-    const ffmpeg = spawn(getFFmpegPath(), [
-      '-y',
-      '-i', filePath,
-      '-af', filterArg,
-      '-f', 'null',
-      '-'
-    ]);
+    const args = ['-y'];
+    if (startSec !== null && startSec !== undefined && Number(startSec) > 0) {
+      args.push('-ss', String(Number(startSec)));
+    }
+    if (endSec !== null && endSec !== undefined && Number(endSec) > Number(startSec || 0)) {
+      args.push('-t', String(Number(endSec) - Number(startSec || 0)));
+    }
+    args.push('-i', filePath, '-af', filterArg, '-f', 'null', '-');
+
+    const ffmpeg = spawn(getFFmpegPath(), args);
 
     let stderr = '';
     ffmpeg.stderr.on('data', data => { stderr += data.toString(); });
@@ -377,7 +384,12 @@ export function transcribeWhisper(filePath, modelPath, language = 'pt') {
         try {
           const content = fs.readFileSync(tempSrt, 'utf-8');
           fs.unlinkSync(tempSrt);
-          const parsed = parseSrt(content);
+          const offset = Number(timelineOffset) || 0;
+          const parsed = parseSrt(content).map(sub => ({
+            ...sub,
+            start: Number((sub.start + offset).toFixed(3)),
+            end: Number((sub.end + offset).toFixed(3))
+          }));
           return resolve(parsed);
         } catch (e) {
           return reject(e);
@@ -388,6 +400,59 @@ export function transcribeWhisper(filePath, modelPath, language = 'pt') {
         return reject(new Error(`Transcrição falhou (${code}): ${stderr}`));
       }
       resolve([]);
+    });
+  });
+}
+
+export async function removeVocalsFromMedia(inputPath, outputPath, startSec = 0, endSec = null, mode = 'pro') {
+  const probe = await probeMedia(inputPath);
+  if (!probe || !probe.hasAudio) {
+    throw new Error('Esta mídia não possui faixa de áudio para remover o vocal.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const args = ['-y'];
+    if (startSec !== null && startSec !== undefined && Number(startSec) > 0) {
+      args.push('-ss', String(Number(startSec)));
+    }
+    if (endSec !== null && endSec !== undefined && Number(endSec) > Number(startSec || 0)) {
+      args.push('-t', String(Number(endSec) - Number(startSec || 0)));
+    }
+    args.push('-i', inputPath);
+
+    const extraNotch = mode === 'deep'
+      ? ',equalizer=f=900:t=q:w=1.4:g=-5,equalizer=f=2400:t=q:w=1.4:g=-5'
+      : '';
+    const filterComplex = `[0:a]aformat=channel_layouts=stereo,asplit=2[low][mid];` +
+      `[low]lowpass=f=120,pan=stereo|c0=0.85*c0|c1=0.85*c1[bass];` +
+      `[mid]highpass=f=120,pan=stereo|c0=c0-c1|c1=c1-c0,highpass=f=130,lowpass=f=12500${extraNotch}[inst];` +
+      `[bass][inst]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[out]`;
+
+    args.push(
+      '-filter_complex', filterComplex,
+      '-map', '[out]',
+      '-vn',
+      '-ar', '44100',
+      '-ac', '2',
+      '-b:a', '192k',
+      outputPath
+    );
+
+    const ffmpeg = spawn(getFFmpegPath(), args);
+    let stderr = '';
+    ffmpeg.stderr.on('data', data => { stderr += data.toString(); });
+
+    ffmpeg.on('close', async (code) => {
+      if (code === 0 && fs.existsSync(outputPath)) {
+        try {
+          const outProbe = await probeMedia(outputPath);
+          resolve({ duration: outProbe?.duration || probe.duration || 0 });
+        } catch {
+          resolve({ duration: probe.duration || 0 });
+        }
+      } else {
+        reject(new Error(`Falha ao remover vocal (${code}): ${stderr.slice(-400)}`));
+      }
     });
   });
 }
