@@ -493,8 +493,24 @@ export function generateAssContent(subtitles, style = {}, playResW = 1920, playR
     const subPosY = sub.posY ?? s.posY ?? 82;
     const posX = Math.round((playResW / 2) + (subPosX / 100) * playResW);
     const posY = Math.round((subPosY / 100) * playResH);
-    const animIn = s.animIn || 'pop';
-    const animOut = s.animOut || 'fade';
+    const LEGACY_SUB_IN = {
+      fade: 'fade_in',
+      pop: 'pop_in',
+      'slide-up': 'slide_up_in',
+      'slide-down': 'slide_down_in',
+      'slide-left': 'slide_left_in',
+      'slide-right': 'slide_right_in'
+    };
+    const LEGACY_SUB_OUT = {
+      fade: 'fade_out',
+      pop: 'pop_out',
+      'slide-up': 'slide_up_out',
+      'slide-down': 'slide_down_out'
+    };
+    const rawAnimIn = s.animIn || 'pop';
+    const rawAnimOut = s.animOut || 'fade';
+    const animIn = LEGACY_SUB_IN[rawAnimIn] || rawAnimIn;
+    const animOut = LEGACY_SUB_OUT[rawAnimOut] || rawAnimOut;
     const granularity = s.animGranularity || 'phrase';
     const animSec = Number(s.animDuration ?? 0.25);
     const styleName = `CapCutStyle_${sIdx}`;
@@ -546,8 +562,12 @@ export function generateAssContent(subtitles, style = {}, playResW = 1920, playR
           const t2 = Math.min(inMs, t1 + Math.max(20, Math.round(0.3 * inMs)));
           if (animIn === 'typewriter') {
             tokTags += `\\alpha&HFF&\\t(${t1},${t1 + 1},\\alpha&H00&)`;
-          } else if (animIn === 'pop') {
-            tokTags += `\\alpha&HFF&\\fscx45\\fscy45\\t(${t1},${t2},\\alpha&H00&\\fscx100\\fscy100)`;
+          } else if (['pop_in', 'zoom_in', 'bounce_in'].includes(animIn)) {
+            tokTags += `\\alpha&HFF&\\fscx35\\fscy35\\t(${t1},${t2},\\alpha&H00&\\fscx100\\fscy100)`;
+          } else if (animIn === 'zoom_out_in') {
+            tokTags += `\\alpha&HFF&\\fscx160\\fscy160\\t(${t1},${t2},\\alpha&H00&\\fscx100\\fscy100)`;
+          } else if (['spin_in', 'spin_zoom_in'].includes(animIn)) {
+            tokTags += `\\alpha&HFF&\\frz180\\fscx40\\fscy40\\t(${t1},${t2},\\alpha&H00&\\frz0\\fscx100\\fscy100)`;
           } else {
             tokTags += `\\alpha&HFF&\\t(${t1},${t2},\\alpha&H00&)`;
           }
@@ -556,8 +576,12 @@ export function generateAssContent(subtitles, style = {}, playResW = 1920, playR
         if (animOut !== 'none' && outMs > 0) {
           const outStart = durMs - outMs + Math.round((order / total) * 0.7 * outMs);
           const outEnd = Math.min(durMs, outStart + Math.max(20, Math.round(0.3 * outMs)));
-          if (animOut === 'pop') {
-            tokTags += `\\t(${outStart},${outEnd},\\alpha&HFF&\\fscx50\\fscy50)`;
+          if (['pop_out', 'zoom_out_out'].includes(animOut)) {
+            tokTags += `\\t(${outStart},${outEnd},\\alpha&HFF&\\fscx20\\fscy20)`;
+          } else if (animOut === 'zoom_in_out') {
+            tokTags += `\\t(${outStart},${outEnd},\\alpha&HFF&\\fscx160\\fscy160)`;
+          } else if (['spin_out', 'spin_zoom_out'].includes(animOut)) {
+            tokTags += `\\t(${outStart},${outEnd},\\alpha&HFF&\\frz-180\\fscx25\\fscy25)`;
           } else {
             tokTags += `\\t(${outStart},${outEnd},\\alpha&HFF&)`;
           }
@@ -571,23 +595,80 @@ export function generateAssContent(subtitles, style = {}, playResW = 1920, playR
     }
 
     let tags = '';
-    if (animIn.startsWith('slide-') && inMs > 0) {
+    const hasInMove = ['slide_up_in', 'slide_down_in', 'slide_left_in', 'slide_right_in', 'drop_bounce_in', 'tilt_left_in', 'tilt_right_in'].includes(animIn) && inMs > 0;
+    const hasOutMove = ['slide_up_out', 'slide_down_out', 'slide_left_out', 'slide_right_out', 'tilt_left_out', 'tilt_right_out'].includes(animOut) && outMs > 0;
+
+    if (hasInMove) {
       let sx = posX;
       let sy = posY;
-      if (animIn === 'slide-up') sy += 90;
-      else if (animIn === 'slide-down') sy -= 90;
-      else if (animIn === 'slide-left') sx += 140;
-      else if (animIn === 'slide-right') sx -= 140;
+      if (animIn === 'slide_up_in') sy += 90;
+      else if (animIn === 'slide_down_in' || animIn === 'drop_bounce_in') sy -= 90;
+      else if (animIn === 'slide_left_in' || animIn === 'tilt_right_in') sx += 140;
+      else if (animIn === 'slide_right_in' || animIn === 'tilt_left_in') sx -= 140;
       tags += `\\move(${sx},${sy},${posX},${posY},0,${inMs})`;
+    } else if (hasOutMove) {
+      let ex = posX;
+      let ey = posY;
+      if (animOut === 'slide_up_out') ey -= 90;
+      else if (animOut === 'slide_down_out') ey += 90;
+      else if (animOut === 'slide_left_out' || animOut === 'tilt_left_out') ex -= 140;
+      else if (animOut === 'slide_right_out' || animOut === 'tilt_right_out') ex += 140;
+      tags += `\\move(${posX},${posY},${ex},${ey},${durMs - outMs},${durMs})`;
     } else {
       tags += `\\pos(${posX},${posY})`;
     }
 
-    if (animIn === 'pop' && inMs > 0) {
-      tags += `\\fscx45\\fscy45\\t(0,${inMs},\\fscx100\\fscy100)`;
+    if (inMs > 0) {
+      if (['pop_in', 'zoom_in', 'bounce_in'].includes(animIn)) {
+        tags += `\\fscx35\\fscy35\\t(0,${inMs},\\fscx100\\fscy100)`;
+      } else if (animIn === 'zoom_out_in') {
+        tags += `\\fscx160\\fscy160\\t(0,${inMs},\\fscx100\\fscy100)`;
+      } else if (animIn === 'spin_in') {
+        tags += `\\frz180\\fscx35\\fscy35\\t(0,${inMs},\\frz0\\fscx100\\fscy100)`;
+      } else if (animIn === 'spin_zoom_in') {
+        tags += `\\frz90\\fscx50\\fscy50\\t(0,${inMs},\\frz0\\fscx100\\fscy100)`;
+      } else if (animIn === 'tilt_left_in') {
+        tags += `\\frz14\\t(0,${inMs},\\frz0)`;
+      } else if (animIn === 'tilt_right_in') {
+        tags += `\\frz-14\\t(0,${inMs},\\frz0)`;
+      } else if (animIn === 'blur_in') {
+        tags += `\\blur12\\t(0,${inMs},\\blur0)`;
+      } else if (['wipe_right_in', 'curtain_h_in', 'circle_in'].includes(animIn)) {
+        tags += `\\clip(0,0,0,${playResH})\\t(0,${inMs},\\clip(0,0,${playResW},${playResH}))`;
+      } else if (animIn === 'wipe_left_in') {
+        tags += `\\clip(${playResW},0,${playResW},${playResH})\\t(0,${inMs},\\clip(0,0,${playResW},${playResH}))`;
+      } else if (['wipe_down_in', 'curtain_v_in'].includes(animIn)) {
+        tags += `\\clip(0,0,${playResW},0)\\t(0,${inMs},\\clip(0,0,${playResW},${playResH}))`;
+      } else if (animIn === 'wipe_up_in') {
+        tags += `\\clip(0,${playResH},${playResW},${playResH})\\t(0,${inMs},\\clip(0,0,${playResW},${playResH}))`;
+      }
     }
-    if (animOut === 'pop' && outMs > 0) {
-      tags += `\\t(${durMs - outMs},${durMs},\\fscx50\\fscy50)`;
+
+    if (outMs > 0) {
+      const outStart = durMs - outMs;
+      if (['pop_out', 'zoom_out_out'].includes(animOut)) {
+        tags += `\\t(${outStart},${durMs},\\fscx20\\fscy20)`;
+      } else if (animOut === 'zoom_in_out') {
+        tags += `\\t(${outStart},${durMs},\\fscx160\\fscy160)`;
+      } else if (animOut === 'spin_out') {
+        tags += `\\t(${outStart},${durMs},\\frz-180\\fscx25\\fscy25)`;
+      } else if (animOut === 'spin_zoom_out') {
+        tags += `\\t(${outStart},${durMs},\\frz-90\\fscx35\\fscy35)`;
+      } else if (animOut === 'tilt_left_out') {
+        tags += `\\t(${outStart},${durMs},\\frz14)`;
+      } else if (animOut === 'tilt_right_out') {
+        tags += `\\t(${outStart},${durMs},\\frz-14)`;
+      } else if (animOut === 'blur_out') {
+        tags += `\\t(${outStart},${durMs},\\blur12)`;
+      } else if (['wipe_left_out', 'curtain_h_out', 'circle_out'].includes(animOut)) {
+        tags += `\\t(${outStart},${durMs},\\clip(0,0,0,${playResH}))`;
+      } else if (animOut === 'wipe_right_out') {
+        tags += `\\t(${outStart},${durMs},\\clip(${playResW},0,${playResW},${playResH}))`;
+      } else if (['wipe_up_out', 'curtain_v_out'].includes(animOut)) {
+        tags += `\\t(${outStart},${durMs},\\clip(0,0,${playResW},0))`;
+      } else if (animOut === 'wipe_down_out') {
+        tags += `\\t(${outStart},${durMs},\\clip(0,${playResH},${playResW},${playResH}))`;
+      }
     }
 
     const fadIn = animIn === 'none' ? 0 : inMs;

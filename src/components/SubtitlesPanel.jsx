@@ -10,8 +10,12 @@ import {
   Clock,
   Type,
   Move,
-  Wand2
+  Wand2,
+  Check,
+  ArrowRightToLine,
+  ArrowLeftFromLine
 } from 'lucide-react';
+import { ANIMATIONS_IN, ANIMATIONS_OUT, ANIMATION_CATEGORIES } from '../utils/animationsCatalog.js';
 import { useDialog } from './DialogProvider.jsx';
 import KeyframeControl from './KeyframeControl.jsx';
 import { evaluateKeyframes, upsertKeyframe, removeKeyframeNear } from '../utils/keyframeHelper.js';
@@ -79,24 +83,57 @@ export default function SubtitlesPanel({
     return () => { cancelled = true; };
   }, []);
 
-  const animInOptions = [
-    { id: 'none', label: 'Nenhuma' },
-    { id: 'fade', label: 'Fade In' },
-    { id: 'pop', label: 'Pop / Zoom' },
-    { id: 'typewriter', label: 'Máquina de Escrever' },
-    { id: 'slide-up', label: 'Slide Cima' },
-    { id: 'slide-down', label: 'Slide Baixo' },
-    { id: 'slide-left', label: 'Slide Esq.' },
-    { id: 'slide-right', label: 'Slide Dir.' }
-  ];
+  const [animDirTab, setAnimDirTab] = useState('in');
+  const [animCatFilter, setAnimCatFilter] = useState('all');
 
-  const animOutOptions = [
-    { id: 'none', label: 'Nenhuma' },
-    { id: 'fade', label: 'Fade Out' },
-    { id: 'pop', label: 'Pop / Zoom' },
-    { id: 'slide-up', label: 'Slide Cima' },
-    { id: 'slide-down', label: 'Slide Baixo' }
+  const LEGACY_IN_MAP = {
+    fade: 'fade_in',
+    pop: 'pop_in',
+    'slide-up': 'slide_up_in',
+    'slide-down': 'slide_down_in',
+    'slide-left': 'slide_left_in',
+    'slide-right': 'slide_right_in'
+  };
+  const LEGACY_OUT_MAP = {
+    fade: 'fade_out',
+    pop: 'pop_out',
+    'slide-up': 'slide_up_out',
+    'slide-down': 'slide_down_out'
+  };
+
+  const subAnimInOptions = [
+    ANIMATIONS_IN[0],
+    { id: 'typewriter', name: 'Máquina de Escrever', category: 'basic', desc: 'Revela letra por letra' },
+    ...ANIMATIONS_IN.slice(1)
   ];
+  const subAnimOutOptions = ANIMATIONS_OUT;
+
+  const triggerSubAnimPreview = (dir, dur) => {
+    const targetSub = subtitles.find(s => s.id === selectedSubtitleId) || subtitles[0] || null;
+    if (!targetSub) return;
+    const sStart = Number(targetSub.start) || 0;
+    const sEnd = Number(targetSub.end) || sStart + 2;
+    const sDur = Math.max(0.2, sEnd - sStart);
+    const clampedDur = Math.min(sDur, Number(dur) || 0.25);
+
+    if (dir === 'in') {
+      window.dispatchEvent(new CustomEvent('studiocut-preview-transition', {
+        detail: {
+          startSec: Math.max(0, sStart),
+          endSec: Math.min(sEnd, sStart + clampedDur + 0.5),
+          returnTimeSec: sStart
+        }
+      }));
+    } else {
+      window.dispatchEvent(new CustomEvent('studiocut-preview-transition', {
+        detail: {
+          startSec: Math.max(sStart, sEnd - clampedDur - 0.5),
+          endSec: sEnd,
+          returnTimeSec: Math.max(sStart, sEnd - clampedDur)
+        }
+      }));
+    }
+  };
 
   const handleTranscribe = async () => {
     if (!videoPath) return;
@@ -610,32 +647,97 @@ export default function SubtitlesPanel({
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Entrada</label>
-              <select
-                value={activeStyle.animIn || 'pop'}
-                onChange={(e) => updateActiveStyle(prev => ({ ...prev, animIn: e.target.value }))}
-                className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
-              >
-                {animInOptions.map(opt => (
-                  <option key={opt.id} value={opt.id}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Saída</label>
-              <select
-                value={activeStyle.animOut || 'fade'}
-                onChange={(e) => updateActiveStyle(prev => ({ ...prev, animOut: e.target.value }))}
-                className="w-full bg-slate-800 text-slate-200 px-2 py-1 rounded-lg border border-slate-700 text-[11px]"
-              >
-                {animOutOptions.map(opt => (
-                  <option key={opt.id} value={opt.id}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
+          {/* Direction Sub-Tabs: Entrada vs Saída */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-900 border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setAnimDirTab('in')}
+              className={`py-1.5 px-2 rounded-md text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
+                animDirTab === 'in'
+                  ? 'bg-purple-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <ArrowRightToLine className="w-3 h-3" />
+              Entrada ({subAnimInOptions.length - 1})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnimDirTab('out')}
+              className={`py-1.5 px-2 rounded-md text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
+                animDirTab === 'out'
+                  ? 'bg-purple-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <ArrowLeftFromLine className="w-3 h-3" />
+              Saída ({subAnimOutOptions.length - 1})
+            </button>
           </div>
+
+          {/* Category filter pills */}
+          <div className="flex flex-wrap gap-1">
+            {ANIMATION_CATEGORIES.map(cat => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setAnimCatFilter(cat.id)}
+                className={`px-1.5 py-0.5 rounded text-[9px] font-semibold border cursor-pointer transition ${
+                  animCatFilter === cat.id
+                    ? 'bg-purple-500/25 border-purple-400 text-purple-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Animations Grid */}
+          {(() => {
+            const rawIn = activeStyle.animIn || 'pop';
+            const rawOut = activeStyle.animOut || 'fade';
+            const normIn = LEGACY_IN_MAP[rawIn] || rawIn;
+            const normOut = LEGACY_OUT_MAP[rawOut] || rawOut;
+            const activeId = animDirTab === 'in' ? normIn : normOut;
+            const baseList = animDirTab === 'in' ? subAnimInOptions : subAnimOutOptions;
+            const filtered = animCatFilter === 'all'
+              ? baseList
+              : baseList.filter(a => a.id === 'none' || a.category === animCatFilter);
+
+            return (
+              <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto pr-1">
+                {filtered.map(anim => {
+                  const isSel = activeId === anim.id;
+                  return (
+                    <button
+                      key={anim.id}
+                      type="button"
+                      onClick={() => {
+                        const dur = activeStyle.animDuration ?? 0.25;
+                        if (animDirTab === 'in') {
+                          updateActiveStyle(prev => ({ ...prev, animIn: anim.id }));
+                        } else {
+                          updateActiveStyle(prev => ({ ...prev, animOut: anim.id }));
+                        }
+                        if (anim.id !== 'none') {
+                          triggerSubAnimPreview(animDirTab, dur);
+                        }
+                      }}
+                      className={`p-1.5 rounded-lg border text-left transition cursor-pointer flex items-center justify-between gap-1 ${
+                        isSel
+                          ? 'bg-purple-600/25 border-purple-400 text-white'
+                          : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      <span className="font-semibold text-[10px] truncate">{anim.name}</span>
+                      {isSel && <Check className="w-3 h-3 text-purple-300 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
           <div className="space-y-1">
             {(() => {
               const targetSub = subtitles.find(s => s.id === selectedSubtitleId) || subtitles[0] || null;

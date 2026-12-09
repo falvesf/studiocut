@@ -1644,8 +1644,24 @@ export default function Player({
                 {activeSubs.map((activeSub) => {
                   const subStyle = { ...subtitleStyle, ...(activeSub.style || {}) };
                   const dur = Math.max(0.1, (activeSub.end || 0) - (activeSub.start || 0));
-                  const animIn = subStyle.animIn || 'pop';
-                  const animOut = subStyle.animOut || 'fade';
+                  const LEGACY_SUB_IN = {
+                    fade: 'fade_in',
+                    pop: 'pop_in',
+                    'slide-up': 'slide_up_in',
+                    'slide-down': 'slide_down_in',
+                    'slide-left': 'slide_left_in',
+                    'slide-right': 'slide_right_in'
+                  };
+                  const LEGACY_SUB_OUT = {
+                    fade: 'fade_out',
+                    pop: 'pop_out',
+                    'slide-up': 'slide_up_out',
+                    'slide-down': 'slide_down_out'
+                  };
+                  const rawAnimIn = subStyle.animIn || 'pop';
+                  const rawAnimOut = subStyle.animOut || 'fade';
+                  const animIn = LEGACY_SUB_IN[rawAnimIn] || rawAnimIn;
+                  const animOut = LEGACY_SUB_OUT[rawAnimOut] || rawAnimOut;
                   const maxPerSide = (animIn !== 'none' && animOut !== 'none') ? dur / 2 : dur;
                   const animDur = Math.max(0.05, Math.min(maxPerSide, subStyle.animDuration ?? 0.25));
                   const elapsed = Math.max(0, currentTime - (activeSub.start || 0));
@@ -1659,46 +1675,44 @@ export default function Player({
                     let scale = 1;
                     let tx = 0;
                     let ty = 0;
+                    let rotate = 0;
+                    let clipPath = undefined;
+                    let blur = 0;
 
                     if (pIn < 1) {
-                      if (animIn === 'fade') {
-                        opacity *= pIn;
-                      } else if (animIn === 'typewriter') {
+                      if (animIn === 'typewriter') {
                         opacity *= pIn >= 0.5 ? 1 : 0;
-                      } else if (animIn === 'pop') {
-                        const ease = 1 - Math.pow(1 - pIn, 3);
-                        scale *= 0.45 + 0.55 * ease + Math.sin(pIn * Math.PI) * 0.08;
-                        opacity *= Math.min(1, pIn * 2);
-                      } else if (animIn === 'slide-up') {
-                        ty += (1 - pIn) * 24;
-                        opacity *= pIn;
-                      } else if (animIn === 'slide-down') {
-                        ty -= (1 - pIn) * 24;
-                        opacity *= pIn;
-                      } else if (animIn === 'slide-left') {
-                        tx += (1 - pIn) * 32;
-                        opacity *= pIn;
-                      } else if (animIn === 'slide-right') {
-                        tx -= (1 - pIn) * 32;
-                        opacity *= pIn;
+                      } else if (animIn !== 'none') {
+                        const ca = computeClipAnimationFrame(
+                          { animIn, animInDur: 1, animOut: 'none' },
+                          pIn,
+                          10
+                        );
+                        opacity *= ca.opacity;
+                        scale *= ca.scale;
+                        tx += ca.translateX * 0.45;
+                        ty += ca.translateY * 0.45;
+                        rotate += ca.rotate;
+                        if (ca.clipPath) clipPath = ca.clipPath;
+                        blur = Math.max(blur, ca.blur);
                       }
                     }
 
-                    if (pOut < 1) {
-                      if (animOut === 'fade') {
-                        opacity *= pOut;
-                      } else if (animOut === 'pop') {
-                        scale *= 0.5 + 0.5 * pOut;
-                        opacity *= pOut;
-                      } else if (animOut === 'slide-up') {
-                        ty -= (1 - pOut) * 24;
-                        opacity *= pOut;
-                      } else if (animOut === 'slide-down') {
-                        ty += (1 - pOut) * 24;
-                        opacity *= pOut;
-                      }
+                    if (pOut < 1 && animOut !== 'none') {
+                      const ca = computeClipAnimationFrame(
+                        { animIn: 'none', animOut, animOutDur: 1 },
+                        10 - pOut,
+                        10
+                      );
+                      opacity *= ca.opacity;
+                      scale *= ca.scale;
+                      tx += ca.translateX * 0.45;
+                      ty += ca.translateY * 0.45;
+                      rotate += ca.rotate;
+                      if (ca.clipPath) clipPath = ca.clipPath;
+                      blur = Math.max(blur, ca.blur);
                     }
-                    return { opacity, scale, tx, ty };
+                    return { opacity, scale, tx, ty, rotate, clipPath, blur };
                   };
 
                   const outlineW = subStyle.outlineWidth ?? 3;
@@ -1709,7 +1723,7 @@ export default function Player({
                     : 'none';
 
                   const isSegmented = granularity === 'word' || granularity === 'char' || animIn === 'typewriter';
-                  const wholeAnim = isSegmented ? { opacity: 1, scale: 1, tx: 0, ty: 0 } : computeAnimTransform(inP, outP);
+                  const wholeAnim = isSegmented ? { opacity: 1, scale: 1, tx: 0, ty: 0, rotate: 0, clipPath: undefined, blur: 0 } : computeAnimTransform(inP, outP);
 
                   const renderSegmentedText = () => {
                     const raw = activeSub.text || '';
@@ -1733,7 +1747,7 @@ export default function Player({
                       const tokenInP = animIn === 'none' ? 1 : Math.max(0, Math.min(1, (inP - startFrac) / 0.3));
                       const outDelay = (order / total) * 0.7;
                       const tokenOutP = animOut === 'none' ? 1 : Math.max(0, Math.min(1, (outP - (1 - outDelay - 0.3)) / 0.3));
-                      const { opacity, scale, tx, ty } = computeAnimTransform(tokenInP, tokenOutP);
+                      const { opacity, scale, tx, ty, rotate } = computeAnimTransform(tokenInP, tokenOutP);
 
                       return (
                         <span
@@ -1741,7 +1755,7 @@ export default function Player({
                           className="inline-block"
                           style={{
                             opacity,
-                            transform: `translate(${tx}px, ${ty}px) scale(${scale})`
+                            transform: `translate(${tx}px, ${ty}px) rotate(${rotate || 0}deg) scale(${scale})`
                           }}
                         >
                           {tok}
@@ -1764,8 +1778,10 @@ export default function Player({
                         left: `${50 + subPosX}%`,
                         top: `${subPosY}%`,
                         width: 'max-content',
-                        transform: `translate(-50%, -50%) translate(${wholeAnim.tx}px, ${wholeAnim.ty}px) scale(${wholeAnim.scale})`,
-                        opacity: wholeAnim.opacity
+                        transform: `translate(-50%, -50%) translate(${wholeAnim.tx}px, ${wholeAnim.ty}px) rotate(${wholeAnim.rotate || 0}deg) scale(${wholeAnim.scale})`,
+                        opacity: wholeAnim.opacity,
+                        clipPath: wholeAnim.clipPath,
+                        filter: wholeAnim.blur > 0 ? `blur(${wholeAnim.blur.toFixed(1)}px)` : undefined
                       }}
                     >
                     <div
