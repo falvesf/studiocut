@@ -512,7 +512,8 @@ export function generateAssContent(subtitles, style = {}, playResW = 1920, playR
     const animIn = LEGACY_SUB_IN[rawAnimIn] || rawAnimIn;
     const animOut = LEGACY_SUB_OUT[rawAnimOut] || rawAnimOut;
     const granularity = s.animGranularity || 'phrase';
-    const animSec = Number(s.animDuration ?? 0.25);
+    const inSec = Number(s.animInDuration ?? s.animDuration ?? 0.25);
+    const outSec = Number(s.animOutDuration ?? s.animDuration ?? 0.25);
     const styleName = `CapCutStyle_${sIdx}`;
 
     const assFontSize = Math.round(fontSize * 2.55 * 10) / 10;
@@ -524,9 +525,13 @@ export function generateAssContent(subtitles, style = {}, playResW = 1920, playR
     const rawText = (s.uppercase ?? true) ? (sub.text || '').toUpperCase() : (sub.text || '');
     const cleanText = rawText.replace(/\r?\n/g, '\\N');
     const durMs = Math.max(100, Math.round(((sub.end || 0) - (sub.start || 0)) * 1000));
-    const maxSideMs = (animIn !== 'none' && animOut !== 'none') ? Math.floor(durMs / 2) : durMs;
-    const inMs = animIn === 'none' ? 0 : Math.min(maxSideMs, Math.round(animSec * 1000));
-    const outMs = animOut === 'none' ? 0 : Math.min(maxSideMs, Math.round(animSec * 1000));
+    let inMs = animIn === 'none' ? 0 : Math.max(20, Math.round(inSec * 1000));
+    let outMs = animOut === 'none' ? 0 : Math.max(20, Math.round(outSec * 1000));
+    if (inMs + outMs > durMs) {
+      const r = durMs / (inMs + outMs);
+      inMs = Math.floor(inMs * r);
+      outMs = Math.floor(outMs * r);
+    }
 
     const effectiveGranularity = (granularity === 'phrase' && animIn === 'typewriter') ? 'char' : granularity;
 

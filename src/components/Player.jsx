@@ -1662,12 +1662,17 @@ export default function Player({
                   const rawAnimOut = subStyle.animOut || 'fade';
                   const animIn = LEGACY_SUB_IN[rawAnimIn] || rawAnimIn;
                   const animOut = LEGACY_SUB_OUT[rawAnimOut] || rawAnimOut;
-                  const maxPerSide = (animIn !== 'none' && animOut !== 'none') ? dur / 2 : dur;
-                  const animDur = Math.max(0.05, Math.min(maxPerSide, subStyle.animDuration ?? 0.25));
+                  let inAnimDur = animIn !== 'none' ? Math.max(0.05, Number(subStyle.animInDuration ?? subStyle.animDuration ?? 0.25)) : 0;
+                  let outAnimDur = animOut !== 'none' ? Math.max(0.05, Number(subStyle.animOutDuration ?? subStyle.animDuration ?? 0.25)) : 0;
+                  if (inAnimDur + outAnimDur > dur && dur > 0.05) {
+                    const r = dur / (inAnimDur + outAnimDur);
+                    inAnimDur *= r;
+                    outAnimDur *= r;
+                  }
                   const elapsed = Math.max(0, currentTime - (activeSub.start || 0));
                   const remaining = Math.max(0, (activeSub.end || 0) - currentTime);
-                  const inP = Math.min(1, elapsed / animDur);
-                  const outP = Math.min(1, remaining / animDur);
+                  const inP = inAnimDur > 0 ? Math.min(1, elapsed / inAnimDur) : 1;
+                  const outP = outAnimDur > 0 ? Math.min(1, remaining / outAnimDur) : 1;
                   const granularity = subStyle.animGranularity || 'phrase';
 
                   const computeAnimTransform = (pIn, pOut) => {

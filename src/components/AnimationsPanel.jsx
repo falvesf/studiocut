@@ -32,8 +32,8 @@ export default function AnimationsPanel({
 
   const clipDur = selectedClip
     ? Math.max(0.2, (selectedClip.end - selectedClip.start) / (selectedClip.speed || 1.0))
-    : 3.0;
-  const maxAnimDur = Math.max(0.3, Math.min(3.0, Number((clipDur * 0.8).toFixed(1))));
+    : 5.0;
+  const maxAnimDur = Math.max(0.2, Number((clipDur * 0.8).toFixed(1)));
 
   const activeList = direction === 'in' ? ANIMATIONS_IN : ANIMATIONS_OUT;
   const filteredList =
@@ -199,12 +199,18 @@ export default function AnimationsPanel({
           <strong className="text-indigo-300">
             {ANIMATIONS_IN.find((a) => a.id === (selectedClip.animIn || 'none'))?.name || 'Nenhuma'}
           </strong>
+          {(selectedClip.animIn && selectedClip.animIn !== 'none') && (
+            <span className="text-slate-400 ml-1">({Number(selectedClip.animInDur ?? 0.6).toFixed(1)}s)</span>
+          )}
         </span>
         <span className="px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300 flex-1 truncate">
           Saída:{' '}
           <strong className="text-amber-300">
             {ANIMATIONS_OUT.find((a) => a.id === (selectedClip.animOut || 'none'))?.name || 'Nenhuma'}
           </strong>
+          {(selectedClip.animOut && selectedClip.animOut !== 'none') && (
+            <span className="text-slate-400 ml-1">({Number(selectedClip.animOutDur ?? 0.6).toFixed(1)}s)</span>
+          )}
         </span>
       </div>
 
@@ -228,14 +234,23 @@ export default function AnimationsPanel({
 
       {/* Duration Control */}
       <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
             <Clock className="w-3.5 h-3.5 text-indigo-400" />
             Duração da {direction === 'in' ? 'Entrada' : 'Saída'}
           </span>
-          <span className="text-[11px] font-mono font-bold text-indigo-300">
-            {currentAnimDur.toFixed(1)}s
-          </span>
+          <div className="flex items-center gap-1">
+            <input
+              type="number"
+              min="0.2"
+              max={maxAnimDur}
+              step="0.1"
+              value={Number(currentAnimDur.toFixed(1))}
+              onChange={(e) => handleDurationChange(e.target.value)}
+              className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] font-mono font-bold text-indigo-300 text-right focus:outline-none focus:border-indigo-400"
+            />
+            <span className="text-[10px] text-slate-400 font-mono">s / {maxAnimDur.toFixed(1)}s (80%)</span>
+          </div>
         </div>
         <input
           type="range"
@@ -246,8 +261,8 @@ export default function AnimationsPanel({
           onChange={(e) => handleDurationChange(e.target.value)}
           className="w-full accent-indigo-500 cursor-pointer"
         />
-        <div className="grid grid-cols-4 gap-1">
-          {[0.3, 0.6, 1.0, 1.5]
+        <div className="grid grid-cols-5 gap-1">
+          {[0.3, 0.6, 1.0, 2.0, 5.0]
             .filter((v) => v <= maxAnimDur + 0.05)
             .map((v) => (
               <button

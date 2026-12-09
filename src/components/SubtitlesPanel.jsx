@@ -675,6 +675,28 @@ export default function SubtitlesPanel({
             </button>
           </div>
 
+          {/* Active In/Out Summary Pills */}
+          {(() => {
+            const rawIn = activeStyle.animIn || 'pop';
+            const rawOut = activeStyle.animOut || 'fade';
+            const normIn = LEGACY_IN_MAP[rawIn] || rawIn;
+            const normOut = LEGACY_OUT_MAP[rawOut] || rawOut;
+            const inDurVal = Number(activeStyle.animInDuration ?? activeStyle.animDuration ?? 0.25);
+            const outDurVal = Number(activeStyle.animOutDuration ?? activeStyle.animDuration ?? 0.25);
+            return (
+              <div className="flex items-center gap-1.5 text-[10px]">
+                <span className="px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300 flex-1 truncate">
+                  Ent.: <strong className="text-purple-300">{subAnimInOptions.find(a => a.id === normIn)?.name || 'Nenhuma'}</strong>
+                  {normIn !== 'none' && <span className="text-slate-400 ml-1">({inDurVal.toFixed(1)}s)</span>}
+                </span>
+                <span className="px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300 flex-1 truncate">
+                  Saída: <strong className="text-amber-300">{subAnimOutOptions.find(a => a.id === normOut)?.name || 'Nenhuma'}</strong>
+                  {normOut !== 'none' && <span className="text-slate-400 ml-1">({outDurVal.toFixed(1)}s)</span>}
+                </span>
+              </div>
+            );
+          })()}
+
           {/* Category filter pills */}
           <div className="flex flex-wrap gap-1">
             {ANIMATION_CATEGORIES.map(cat => (
@@ -714,7 +736,9 @@ export default function SubtitlesPanel({
                       key={anim.id}
                       type="button"
                       onClick={() => {
-                        const dur = activeStyle.animDuration ?? 0.25;
+                        const dur = animDirTab === 'in'
+                          ? (activeStyle.animInDuration ?? activeStyle.animDuration ?? 0.25)
+                          : (activeStyle.animOutDuration ?? activeStyle.animDuration ?? 0.25);
                         if (animDirTab === 'in') {
                           updateActiveStyle(prev => ({ ...prev, animIn: anim.id }));
                         } else {
@@ -742,16 +766,37 @@ export default function SubtitlesPanel({
             {(() => {
               const targetSub = subtitles.find(s => s.id === selectedSubtitleId) || subtitles[0] || null;
               const subDur = targetSub ? Math.max(0.5, (targetSub.end || 0) - (targetSub.start || 0)) : 10;
-              const bothActive = (activeStyle.animIn || 'pop') !== 'none' && (activeStyle.animOut || 'fade') !== 'none';
-              const maxAnim = Number(Math.max(1.0, bothActive ? subDur / 2 : subDur).toFixed(2));
-              const currentAnim = Math.min(maxAnim, activeStyle.animDuration ?? 0.25);
+              const maxAnim = Number(Math.max(0.2, subDur * 0.8).toFixed(2));
+              const currentAnim = Math.min(
+                maxAnim,
+                animDirTab === 'in'
+                  ? Number(activeStyle.animInDuration ?? activeStyle.animDuration ?? 0.25)
+                  : Number(activeStyle.animOutDuration ?? activeStyle.animDuration ?? 0.25)
+              );
+              const setDirDur = (val) => {
+                const v = Math.max(0.1, Math.min(maxAnim, Number(val) || 0.25));
+                updateActiveStyle(prev =>
+                  animDirTab === 'in'
+                    ? { ...prev, animInDuration: v }
+                    : { ...prev, animOutDuration: v }
+                );
+              };
               return (
                 <>
-                  <div className="flex justify-between text-slate-400 text-[10px]">
-                    <span>Duração da Animação</span>
-                    <span className="font-mono text-purple-300 font-bold">
-                      {currentAnim.toFixed(2)}s <span className="text-slate-500 font-normal">/ {maxAnim.toFixed(1)}s</span>
-                    </span>
+                  <div className="flex justify-between items-center text-slate-400 text-[10px] gap-2">
+                    <span>Duração da {animDirTab === 'in' ? 'Entrada' : 'Saída'}</span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min="0.1"
+                        max={maxAnim}
+                        step="0.1"
+                        value={Number(currentAnim.toFixed(2))}
+                        onChange={(e) => setDirDur(e.target.value)}
+                        className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 text-[10px] font-mono font-bold text-purple-300 text-right focus:outline-none focus:border-purple-400"
+                      />
+                      <span className="text-[10px] text-slate-500 font-mono">s / {maxAnim.toFixed(1)}s (80%)</span>
+                    </div>
                   </div>
                   <input
                     type="range"
@@ -759,9 +804,27 @@ export default function SubtitlesPanel({
                     max={maxAnim}
                     step="0.05"
                     value={currentAnim}
-                    onChange={(e) => updateActiveStyle(prev => ({ ...prev, animDuration: parseFloat(e.target.value) }))}
-                    className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+                    onChange={(e) => setDirDur(parseFloat(e.target.value))}
+                    className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg accent-purple-500"
                   />
+                  <div className="grid grid-cols-5 gap-1 pt-0.5">
+                    {[0.3, 0.6, 1.0, 2.0, 5.0]
+                      .filter(v => v <= maxAnim + 0.05)
+                      .map(v => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setDirDur(v)}
+                          className={`py-0.5 rounded text-[9px] font-semibold border cursor-pointer ${
+                            Math.abs(currentAnim - v) < 0.05
+                              ? 'bg-purple-600 border-purple-400 text-white'
+                              : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {v.toFixed(1)}s
+                        </button>
+                      ))}
+                  </div>
                 </>
               );
             })()}
