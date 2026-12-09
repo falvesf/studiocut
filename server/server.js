@@ -471,7 +471,7 @@ function resolveInputMediaPath(filePathOrUrl) {
 
 // One-Click Vocal Remover / Playback Generator
 app.post('/api/remove-vocals', async (req, res) => {
-  const { filePath, start = 0, end = null, mode = 'pro' } = req.body;
+  const { filePath, start = 0, end = null, mode = 'ai' } = req.body;
   const resolved = resolveInputMediaPath(filePath);
   if (!resolved) {
     return res.status(400).json({ error: 'Arquivo de mídia não encontrado para remover o vocal.' });

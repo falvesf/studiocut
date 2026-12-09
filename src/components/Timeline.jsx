@@ -1405,6 +1405,8 @@ export default function Timeline({
     // Group removed clips by trackId for tracks that have Magnet (Auto-Ripple) enabled
     const byTrack = new Map();
     for (const rc of removed) {
+      const isOverlayRole = rc.layerRole === 'element' || rc.layerRole === 'logo' || rc.shapeConfig || String(rc.id || '').startsWith('elem_');
+      if (isOverlayRole) continue;
       const tid = rc.trackId || 'track_1';
       if (!isTrackMagnetic(tid)) continue;
       if (!byTrack.has(tid)) byTrack.set(tid, []);
@@ -2807,6 +2809,10 @@ export default function Timeline({
                               ? (isSelected
                                   ? 'bg-gradient-to-r from-amber-700 via-orange-600 to-amber-700 border-2 border-amber-300 shadow-lg shadow-amber-600/40 z-20'
                                   : 'bg-amber-950/70 hover:bg-amber-950/90 border border-amber-500/50')
+                              : (clip.layerRole === 'element' || clip.shapeConfig || String(clip.id || '').startsWith('elem_'))
+                              ? (isSelected
+                                  ? 'bg-gradient-to-r from-teal-700 via-cyan-600 to-teal-700 border-2 border-cyan-300 shadow-lg shadow-cyan-500/40 z-20'
+                                  : 'bg-teal-950/80 hover:bg-teal-900/90 border border-cyan-500/60')
                               : isSelected
                               ? `bg-gradient-to-r from-indigo-700 via-indigo-600 to-indigo-700 border-2 ${isMultiSelected ? 'border-cyan-400 ring-1 ring-cyan-400/70' : 'border-indigo-400'} shadow-lg shadow-indigo-600/40 z-20`
                               : 'bg-slate-800 hover:bg-slate-750 border border-slate-650'
@@ -2836,6 +2842,11 @@ export default function Timeline({
                                 {clip.layerRole === 'logo' && (
                                   <span className="px-1 rounded bg-fuchsia-500/40 text-fuchsia-100 font-bold text-[8px] shrink-0">
                                     Logo
+                                  </span>
+                                )}
+                                {(clip.layerRole === 'element' || clip.shapeConfig || String(clip.id || '').startsWith('elem_')) && (
+                                  <span className="px-1 rounded bg-cyan-500/40 text-cyan-100 font-bold text-[8px] shrink-0">
+                                    Objeto
                                   </span>
                                 )}
                                 {clip.layerRole === 'background' && (

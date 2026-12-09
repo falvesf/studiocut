@@ -404,10 +404,93 @@ export function transcribeWhisper(filePath, modelPath, language = 'auto', option
   });
 }
 
-export async function removeVocalsFromMedia(inputPath, outputPath, startSec = 0, endSec = null, mode = 'pro') {
+export function getVocalAiPaths() {
+  const roots = [
+    process.resourcesPath || null,
+    path.resolve(__dirname, '..')
+  ].filter(Boolean);
+
+  for (const r of roots) {
+    const py = path.join(r, 'bin', 'vocal_ai', 'python.exe');
+    const script = path.join(r, 'bin', 'vocal_ai', 'separate_vocals.py');
+    const model = path.join(r, 'models', 'UVR-MDX-NET-Inst_HQ_3.onnx');
+    if (fs.existsSync(py) && fs.existsSync(script) && fs.existsSync(model)) {
+      return { py, script, model };
+    }
+  }
+  return null;
+}
+
+export async function removeVocalsFromMedia(inputPath, outputPath, startSec = 0, endSec = null, mode = 'ai') {
   const probe = await probeMedia(inputPath);
   if (!probe || !probe.hasAudio) {
     throw new Error('Esta mídia não possui faixa de áudio para remover o vocal.');
+  }
+
+  const aiPaths = mode === 'ai' ? getVocalAiPaths() : null;
+  if (aiPaths) {
+    const tmpDir = path.dirname(outputPath);
+    const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const tmpInWav = path.join(tmpDir, `_vrem_in_${stamp}.wav`);
+    const tmpOutWav = path.join(tmpDir, `_vrem_out_${stamp}.wav`);
+
+    const cleanup = () => {
+      try { if (fs.existsSync(tmpInWav)) fs.unlinkSync(tmpInWav); } catch {}
+      try { if (fs.existsSync(tmpOutWav)) fs.unlinkSync(tmpOutWav); } catch {}
+    };
+
+    try {
+      // 1. Extract 44.1kHz stereo PCM WAV
+      await new Promise((resolve, reject) => {
+        const args = ['-y'];
+        if (startSec !== null && startSec !== undefined && Number(startSec) > 0) {
+          args.push('-ss', String(Number(startSec)));
+        }
+        if (endSec !== null && endSec !== undefined && Number(endSec) > Number(startSec || 0)) {
+          args.push('-t', String(Number(endSec) - Number(startSec || 0)));
+        }
+        args.push('-i', inputPath, '-vn', '-ar', '44100', '-ac', '2', '-c:a', 'pcm_s16le', tmpInWav);
+        const ff = spawn(getFFmpegPath(), args);
+        let err = '';
+        ff.stderr.on('data', d => { err += d.toString(); });
+        ff.on('close', code => code === 0 && fs.existsSync(tmpInWav) ? resolve() : reject(new Error(err.slice(-300))));
+      });
+
+      // 2. Run UVR-MDX-NET AI separation
+      await new Promise((resolve, reject) => {
+        const py = spawn(aiPaths.py, [aiPaths.script, tmpInWav, tmpOutWav, aiPaths.model], {
+          cwd: path.dirname(aiPaths.script)
+        });
+        let out = '';
+        py.stdout.on('data', d => { out += d.toString(); });
+        py.stderr.on('data', d => { out += d.toString(); });
+        py.on('close', code => code === 0 && fs.existsSync(tmpOutWav) ? resolve() : reject(new Error(`IA falhou (${code}): ${out.slice(-400)}`)));
+      });
+
+      // 3. Normalize & encode to MP3
+      await new Promise((resolve, reject) => {
+        const ff = spawn(getFFmpegPath(), [
+          '-y', '-i', tmpOutWav,
+          '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11',
+          '-ar', '44100', '-ac', '2', '-b:a', '192k',
+          outputPath
+        ]);
+        let err = '';
+        ff.stderr.on('data', d => { err += d.toString(); });
+        ff.on('close', code => code === 0 && fs.existsSync(outputPath) ? resolve() : reject(new Error(err.slice(-300))));
+      });
+
+      cleanup();
+      try {
+        const outProbe = await probeMedia(outputPath);
+        return { duration: outProbe?.duration || probe.duration || 0 };
+      } catch {
+        return { duration: probe.duration || 0 };
+      }
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
   }
 
   return new Promise((resolve, reject) => {

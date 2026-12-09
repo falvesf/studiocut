@@ -1386,12 +1386,13 @@ export default function App() {
 
   const handleSelectClip = (clipId) => {
     setSelectedClipId(clipId);
+    setSelectedClipIds(clipId ? [clipId] : []);
     if (!clipId) return;
     const target = clips.find(c => c.id === clipId);
     if (!target) return;
     if (target.layerRole === 'logo') {
       setActiveTab('overlay');
-    } else if (target.shapeConfig || /^Objeto_(pill|rounded|rect|circle|star|triangle|arrow|gradient-banner)/i.test(target.videoName || '')) {
+    } else if (target.layerRole === 'element' || target.shapeConfig || String(target.id || '').startsWith('elem_') || /^Objeto_/i.test(target.videoName || '')) {
       setActiveTab('elements');
     } else if (target.clipType === 'image' || /\.(jpg|jpeg|png|webp|gif)$/i.test(target.videoName || target.videoPath || '')) {
       setActiveTab('transform');
@@ -1411,22 +1412,57 @@ export default function App() {
   };
 
   const handleInsertElement = ({ url, path, name, scale = 35, shapeConfig = null }) => {
-    // Always place objects on an upper track above base Faixa 1 (creating one if needed)
-    let targetTrackId = tracks.length > 1 ? tracks[tracks.length - 1].id : null;
+    const startAt = Math.max(0, Number(currentTime) || 0);
+    const elemDur = 5;
+    const isElementClip = (c) =>
+      c.layerRole === 'element' || Boolean(c.shapeConfig) || String(c.id || '').startsWith('elem_');
+
+    // 1. Reuse existing track that already holds objects (never create extra object tracks)
+    let targetTrackId = tracks.find(t =>
+      clips.some(c => (c.trackId || tracks[0]?.id) === t.id && isElementClip(c)) &&
+      !clips.some(c => (c.trackId || tracks[0]?.id) === t.id && !isElementClip(c))
+    )?.id || null;
+
+    // 2. Otherwise reuse an empty upper track (above Faixa 1)
+    if (!targetTrackId) {
+      targetTrackId = tracks.slice(1).find(t =>
+        !clips.some(c => (c.trackId || tracks[0]?.id) === t.id)
+      )?.id || null;
+    }
+
+    // 3. Otherwise create a single dedicated upper track for objects
     if (!targetTrackId) {
       const newTrackId = `track_${Date.now()}`;
-      setTracks(prev => [...prev, { id: newTrackId, name: `Faixa ${prev.length + 1}`, visible: true, muted: false, locked: false }]);
+      setTracks(prev => [...prev, { id: newTrackId, name: `Faixa ${prev.length + 1} (Objetos)`, visible: true, muted: false, locked: false }]);
       targetTrackId = newTrackId;
     }
-    const startAt = Math.max(0, Number(currentTime) || 0);
+
+    // Avoid overlapping existing objects on the same track
+    let finalStart = startAt;
+    const sameTrackClips = clips
+      .filter(c => (c.trackId || tracks[0]?.id) === targetTrackId)
+      .map(c => {
+        const cs = c.timelineStart !== undefined ? c.timelineStart : (c.start || 0);
+        const cd = Math.max(0.1, ((c.end || 5) - (c.start || 0)) / (c.speed || 1));
+        return { start: cs, end: cs + cd };
+      })
+      .sort((a, b) => a.start - b.start);
+
+    for (const seg of sameTrackClips) {
+      if (finalStart < seg.end - 0.05 && finalStart + elemDur > seg.start + 0.05) {
+        finalStart = seg.end;
+      }
+    }
+
     const newClipId = `elem_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
     const newClip = {
       id: newClipId,
       trackId: targetTrackId,
+      layerRole: 'element',
       clipType: 'image',
       start: 0,
-      end: 5,
-      timelineStart: startAt,
+      end: elemDur,
+      timelineStart: finalStart,
       videoUrl: url,
       videoPath: path,
       videoName: name,
@@ -1445,6 +1481,8 @@ export default function App() {
     setSelectedAudioClipId(null);
     setSelectedSubtitleId(null);
     setSelectedClipId(newClipId);
+    setSelectedClipIds([newClipId]);
+    setActiveTab('elements');
     if (!videoUrl) {
       setVideoUrl(url);
       setVideoPath(path);

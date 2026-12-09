@@ -49,14 +49,16 @@
         "to": "bin",
         "filter": [
           "*.exe",
-          "realesrgan/**/*"
+          "realesrgan/**/*",
+          "vocal_ai/**/*"
         ]
       },
       {
         "from": "models",
         "to": "models",
         "filter": [
-          "*.bin"
+          "*.bin",
+          "*.onnx"
         ]
       }
     ],

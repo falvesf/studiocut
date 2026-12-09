@@ -37,7 +37,7 @@ export default function AudioPanel({
   const { showAlert } = useDialog();
   const [isExtracting, setIsExtracting] = useState(false);
   const [isRemovingVocals, setIsRemovingVocals] = useState(false);
-  const [vocalMode, setVocalMode] = useState('pro');
+  const [vocalMode, setVocalMode] = useState('ai');
 
   const selectedClipIndex = clips.findIndex(c => c.id === selectedClipId);
   const selectedClip = clips[selectedClipIndex] || clips[0];
@@ -367,12 +367,21 @@ export default function AudioPanel({
             <div className="flex bg-slate-900 rounded-lg p-0.5 border border-slate-800 text-[10px]">
               <button
                 type="button"
+                onClick={() => setVocalMode('ai')}
+                className={`px-2 py-1 rounded font-semibold cursor-pointer transition ${
+                  vocalMode === 'ai' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                IA Neural (Moises)
+              </button>
+              <button
+                type="button"
                 onClick={() => setVocalMode('pro')}
                 className={`px-2 py-1 rounded font-semibold cursor-pointer transition ${
                   vocalMode === 'pro' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                Pro (Preserva Graves)
+                Rápido
               </button>
               <button
                 type="button"

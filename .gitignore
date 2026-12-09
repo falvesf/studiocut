@@ -8,6 +8,8 @@ dist/
 release/
 bin/*.exe
 bin/realesrgan/
+bin/vocal_ai/*
+!bin/vocal_ai/separate_vocals.py
 /*.mp4
 /*.zip
 
@@ -19,8 +21,9 @@ output/*
 projects/*
 !projects/.gitkeep
 
-# Large Whisper AI model files (>100MB exceeds GitHub push limits)
+# Large AI model files (>50MB/100MB exceeds GitHub push limits)
 models/*.bin
+models/*.onnx
 !models/.gitkeep
 
 # Environment variables & secrets
