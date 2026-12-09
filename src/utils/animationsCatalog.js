@@ -65,7 +65,7 @@ export function getAnimationMeta(direction, id) {
 }
 
 const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
-const easeInCubic = (t) => t * t * t;
+const easeInCubic = (t) => 0.45 * t + 0.55 * (t * t);
 const easeOutBack = (t) => {
   const c1 = 1.70158;
   const c3 = c1 + 1;

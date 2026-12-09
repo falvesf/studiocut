@@ -134,8 +134,8 @@ export default function SubtitlesPanel({
     } else {
       window.dispatchEvent(new CustomEvent('studiocut-preview-transition', {
         detail: {
-          startSec: Math.max(sStart, sEnd - clampedDur - 0.5),
-          endSec: sEnd,
+          startSec: Math.max(sStart, sEnd - clampedDur - 0.35),
+          endSec: sEnd + 0.15,
           returnTimeSec: Math.max(sStart, sEnd - clampedDur)
         }
       }));

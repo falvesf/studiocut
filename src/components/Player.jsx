@@ -1695,8 +1695,8 @@ export default function Player({
                         );
                         opacity *= ca.opacity;
                         scale *= ca.scale;
-                        tx += ca.translateX * 0.45;
-                        ty += ca.translateY * 0.45;
+                        tx += ca.translateX * 3.2;
+                        ty += ca.translateY * 2.2;
                         rotate += ca.rotate;
                         if (ca.clipPath) clipPath = ca.clipPath;
                         blur = Math.max(blur, ca.blur);
@@ -1709,10 +1709,11 @@ export default function Player({
                         10 - pOut,
                         10
                       );
-                      opacity *= ca.opacity;
+                      const edgeFade = ca.opacity >= 0.99 ? Math.min(1, pOut * 2.5) : 1;
+                      opacity *= ca.opacity * edgeFade;
                       scale *= ca.scale;
-                      tx += ca.translateX * 0.45;
-                      ty += ca.translateY * 0.45;
+                      tx += ca.translateX * 3.5;
+                      ty += ca.translateY * 2.5;
                       rotate += ca.rotate;
                       if (ca.clipPath) clipPath = ca.clipPath;
                       blur = Math.max(blur, ca.blur);
