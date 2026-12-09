@@ -47,7 +47,10 @@
       {
         "from": "bin",
         "to": "bin",
-        "filter": ["*.exe"]
+        "filter": [
+          "*.exe",
+          "realesrgan/**/*"
+        ]
       }
     ],
     "win": {

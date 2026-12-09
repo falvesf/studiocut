@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { getTopTransitions } from '../utils/transitionsCatalog.js';
 import {
   Scissors,
   Trash2,
@@ -1498,11 +1499,24 @@ export default function Timeline({
 
   // Toggle Transition for a clip
   const toggleTransition = (clipId, type) => {
+    const targetClip = clipsWithTimeline.find(c => c.id === clipId);
+    const trDur = targetClip?.transitionDuration ?? 0.5;
     setClips(prev => prev.map(c => c.id === clipId ? {
       ...c,
       transitionToNext: type,
       transitionDuration: c.transitionDuration ?? 0.5
     } : c));
+    if (type !== 'none' && targetClip) {
+      const clipStart = targetClip.timelineStart !== undefined ? targetClip.timelineStart : targetClip.start;
+      const clipDur = (targetClip.end - targetClip.start) / (targetClip.speed || 1);
+      const cutPoint = clipStart + clipDur;
+      const halfTr = (Number(trDur) || 0.5) / 2;
+      const startSec = Math.max(0, cutPoint - halfTr - 1.0);
+      const endSec = duration > 0 ? Math.min(duration, cutPoint + halfTr + 1.0) : cutPoint + halfTr + 1.0;
+      window.dispatchEvent(new CustomEvent('studiocut-preview-transition', {
+        detail: { startSec, endSec, returnTimeSec: cutPoint }
+      }));
+    }
   };
 
   // Select all clips in the active track
@@ -3208,11 +3222,10 @@ export default function Timeline({
                     { id: 'none', label: 'Nenhuma' }
                   ]
                 : [
-                    { id: 'fade', label: 'Fade' },
-                    { id: 'dissolve', label: 'Dissolve' },
-                    { id: 'slideleft', label: 'Slide' },
-                    { id: 'wipeleft', label: 'Wipe' },
-                    { id: 'zoomin', label: 'Zoom' },
+                    ...getTopTransitions(5).map(t => ({
+                      id: t.id,
+                      label: t.name.split(' (')[0]
+                    })),
                     { id: 'none', label: 'Nenhuma' }
                   ]
               ).map(opt => {
@@ -3223,6 +3236,7 @@ export default function Timeline({
                   <button
                     key={opt.id}
                     type="button"
+                    title={opt.label}
                     onClick={() => {
                       if (isOutroMenu) {
                         setTransitions(prev => ({
@@ -3236,7 +3250,7 @@ export default function Timeline({
                         if (opt.id === 'none') setTransitionMenuClipId(null);
                       }
                     }}
-                    className={`px-1.5 py-1 rounded text-[10px] font-semibold border cursor-pointer transition ${
+                    className={`px-1.5 py-1 rounded text-[10px] font-semibold border cursor-pointer transition truncate ${
                       isSelectedOpt
                         ? 'bg-amber-500 text-slate-950 border-amber-300 font-bold'
                         : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'

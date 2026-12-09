@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Layers, Sun, Moon, Sparkles, Check, ArrowRightLeft, Clock } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
-import { TRANSITIONS_CATALOG, TRANSITION_CATEGORIES } from '../utils/transitionsCatalog.js';
+import { TRANSITIONS_CATALOG, TRANSITION_CATEGORIES, recordTransitionUsage } from '../utils/transitionsCatalog.js';
 
 export default function TransitionsPanel({
   clips = [],
@@ -45,18 +45,15 @@ export default function TransitionsPanel({
   };
 
   const triggerTransitionPreview = (trDur) => {
-    if (!selectedClip || !nextClip || !setCurrentTime) return;
+    if (!selectedClip || !nextClip) return;
     const clipStart = selectedClip.timelineStart !== undefined ? selectedClip.timelineStart : selectedClip.start;
     const cutPoint = clipStart + durA;
-    const previewStart = Math.max(clipStart, cutPoint - Math.max(1.2, trDur * 0.65));
-    setCurrentTime(previewStart);
-    if (videoRef?.current) {
-      setTimeout(() => {
-        try {
-          videoRef.current?.play?.();
-        } catch (e) {}
-      }, 60);
-    }
+    const halfTr = (Number(trDur) || 0.5) / 2;
+    const startSec = Math.max(0, cutPoint - halfTr - 1.0);
+    const endSec = duration > 0 ? Math.min(duration, cutPoint + halfTr + 1.0) : cutPoint + halfTr + 1.0;
+    window.dispatchEvent(new CustomEvent('studiocut-preview-transition', {
+      detail: { startSec, endSec, returnTimeSec: cutPoint }
+    }));
   };
 
   const applyTransitionToSelected = (trId) => {
@@ -69,6 +66,7 @@ export default function TransitionsPanel({
       transitionDuration: nextDur
     } : c));
     if (trId !== 'none') {
+      recordTransitionUsage(trId);
       triggerTransitionPreview(nextDur);
     }
   };

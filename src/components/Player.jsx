@@ -15,6 +15,7 @@ import {
   Layers
 } from 'lucide-react';
 import { evaluateKeyframes } from '../utils/keyframeHelper.js';
+import { computeClipAnimationFrame } from '../utils/animationsCatalog.js';
 
 function isImageClip(clip) {
   if (!clip) return false;
@@ -484,6 +485,8 @@ export default function Player({
   enhancement = 'none',
   targetAspect = 'auto',
   setTargetAspect = () => { },
+  customAspectSize = { width: 1080, height: 1080 },
+  setCustomAspectSize = () => { },
   videoInfo = null,
   videoRef,
   clips = [],
@@ -517,6 +520,7 @@ export default function Player({
     effectiveAspect === '9:16' ? 9 / 16 :
     effectiveAspect === '1:1' ? 1 :
     effectiveAspect === '4:5' ? 4 / 5 :
+    effectiveAspect === 'custom' ? ((customAspectSize?.width || 1080) / (customAspectSize?.height || 1080)) :
     16 / 9;
 
   // Find ALL active main video/object clips at current project time (bottom-to-top, supports multiple simultaneous objects on same track)
@@ -568,6 +572,26 @@ export default function Player({
       }
     }, [clips.length, audioClips.length, duration]);
 
+    const previewWindowRef = useRef(null);
+
+    useEffect(() => {
+      const onPreviewTransition = (e) => {
+        const { startSec, endSec, returnTimeSec } = e.detail || {};
+        if (typeof startSec !== 'number' || typeof endSec !== 'number') return;
+        previewWindowRef.current = { endSec, returnTimeSec };
+        setCurrentTime(Math.max(0, startSec));
+        setIsPlaying(true);
+      };
+      window.addEventListener('studiocut-preview-transition', onPreviewTransition);
+      return () => window.removeEventListener('studiocut-preview-transition', onPreviewTransition);
+    }, []);
+
+    useEffect(() => {
+      if (!isPlaying) {
+        previewWindowRef.current = null;
+      }
+    }, [isPlaying]);
+
     // MASTER TIMELINE PLAYBACK ENGINE (Prevents any loop/stutter at clip junctions!)
     useEffect(() => {
       if (!isPlaying) return;
@@ -585,7 +609,16 @@ export default function Player({
 
         setCurrentTime(prev => {
           const nextTime = prev + dt;
+          const pw = previewWindowRef.current;
+          if (pw && nextTime >= pw.endSec) {
+            const ret = typeof pw.returnTimeSec === 'number' ? pw.returnTimeSec : pw.endSec;
+            previewWindowRef.current = null;
+            setIsPlaying(false);
+            if (videoRef?.current) videoRef.current.pause();
+            return Math.max(0, Math.min(duration, ret));
+          }
           if (nextTime >= duration && duration > 0) {
+            previewWindowRef.current = null;
             setIsPlaying(false);
             if (videoRef?.current) videoRef.current.pause();
             return duration;
@@ -969,6 +1002,8 @@ export default function Player({
       aspectStyle = { aspectRatio: '1/1' };
     } else if (effectiveAspect === '4:5') {
       aspectStyle = { aspectRatio: '4/5' };
+    } else if (effectiveAspect === 'custom') {
+      aspectStyle = { aspectRatio: `${customAspectSize?.width || 1080}/${customAspectSize?.height || 1080}` };
     }
 
     // Logo position calculation
@@ -983,7 +1018,8 @@ export default function Player({
       { id: '9:16', label: '9:16 (Reels / TikTok / Shorts / Status)' },
       { id: '16:9', label: '16:9 (YouTube / TV / Horizontal)' },
       { id: '1:1', label: '1:1 (Instagram Quadrado)' },
-      { id: '4:5', label: '4:5 (Instagram Feed Retrato)' }
+      { id: '4:5', label: '4:5 (Instagram Feed Retrato)' },
+      { id: 'custom', label: `Personalizada (${customAspectSize?.width || 1080}×${customAspectSize?.height || 1080})` }
     ];
 
     // Active track for current active clip
@@ -1100,6 +1136,29 @@ export default function Player({
       }
     }
 
+    // Per-Clip In/Out Animation Calculation
+    let animRotate = 0;
+    if (activeClip) {
+      const aStart = activeClip.timelineStart !== undefined ? activeClip.timelineStart : activeClip.start;
+      const aDur = Math.max(0.05, (activeClip.end - activeClip.start) / (activeClip.speed || 1.0));
+      const localT = Math.max(0, currentTime - aStart);
+      const ca = computeClipAnimationFrame(activeClip, localT, aDur);
+      if (ca.isActive) {
+        trIsActive = true;
+        trTranslateX += ca.translateX;
+        trTranslateY += ca.translateY;
+        trScale *= ca.scale;
+        animRotate = ca.rotate;
+        trOpacity *= ca.opacity;
+        if (ca.clipPath) trClipPath = ca.clipPath;
+        if (ca.blur > 0) trBlur = Math.max(trBlur, ca.blur);
+        if (ca.flashOpacity > 0 && ca.flashColor) {
+          trFlashColor = ca.flashColor;
+          trFlashOpacity = Math.max(trFlashOpacity, ca.flashOpacity);
+        }
+      }
+    }
+
     return (
       <div
         ref={containerRef}
@@ -1153,7 +1212,14 @@ export default function Player({
                 title="Clique para alternar a proporção da tela (9:16, 16:9, etc.)"
               >
                 <Monitor className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Proporção: <strong className="text-cyan-300">{effectiveAspect}</strong></span>
+                <span>
+                  Proporção:{' '}
+                  <strong className="text-cyan-300">
+                    {effectiveAspect === 'custom'
+                      ? `Personalizada (${customAspectSize?.width || 1080}×${customAspectSize?.height || 1080})`
+                      : effectiveAspect}
+                  </strong>
+                </span>
                 <ChevronDown className="w-3 h-3 text-slate-400" />
               </button>
 
@@ -1182,7 +1248,7 @@ export default function Player({
                           e.stopPropagation();
                           e.preventDefault();
                           setTargetAspect(opt.id);
-                          setAspectMenuOpen(false);
+                          if (opt.id !== 'custom') setAspectMenuOpen(false);
                         }}
                         className={`w-full text-left px-2.5 py-2 rounded-lg transition flex items-center justify-between cursor-pointer ${targetAspect === opt.id
                             ? 'bg-indigo-600 text-white font-bold shadow'
@@ -1193,6 +1259,43 @@ export default function Player({
                         {targetAspect === opt.id && <Check className="w-4 h-4 text-white" />}
                       </button>
                     ))}
+                    {targetAspect === 'custom' && (
+                      <div className="mt-1 p-2 rounded-lg bg-slate-900/90 border border-indigo-500/40 space-y-1.5">
+                        <div className="text-[10px] text-indigo-300 font-semibold">Medidas Personalizadas (px)</div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <label className="flex flex-col gap-0.5 text-[9px] text-slate-400">
+                            <span>Largura</span>
+                            <input
+                              type="number"
+                              min="64"
+                              max="3840"
+                              step="2"
+                              value={customAspectSize?.width || 1080}
+                              onChange={(e) => setCustomAspectSize(prev => ({
+                                ...prev,
+                                width: Math.max(64, Math.min(3840, parseInt(e.target.value, 10) || 64))
+                              }))}
+                              className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-slate-100 font-mono text-[11px]"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-0.5 text-[9px] text-slate-400">
+                            <span>Altura</span>
+                            <input
+                              type="number"
+                              min="64"
+                              max="3840"
+                              step="2"
+                              value={customAspectSize?.height || 1080}
+                              onChange={(e) => setCustomAspectSize(prev => ({
+                                ...prev,
+                                height: Math.max(64, Math.min(3840, parseInt(e.target.value, 10) || 64))
+                              }))}
+                              className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-slate-100 font-mono text-[11px]"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </>
               )}
@@ -1289,9 +1392,10 @@ export default function Player({
                   <div
                     onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
                     style={{
-                      transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale * activeScaleX}, ${scaleRatio * trScale * activeScaleY})`,
+                      transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) rotate(${animRotate}deg) scale(${scaleRatio * trScale * activeScaleX}, ${scaleRatio * trScale * activeScaleY})`,
                       opacity: trOpacity,
                       clipPath: trClipPath,
+                      filter: trBlur > 0 ? `blur(${trBlur.toFixed(1)}px)` : undefined,
                       transition: trIsActive ? 'none' : 'transform 0.05s ease-out',
                       zIndex: 10
                     }}
@@ -1321,7 +1425,7 @@ export default function Player({
                   ref={videoRef}
                   src={!isImageClip(activeClip) ? (activeClip?.videoUrl || videoUrl) : undefined}
                   style={{
-                    transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) scale(${scaleRatio * trScale * activeScaleX}, ${scaleRatio * trScale * activeScaleY})`,
+                    transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) rotate(${animRotate}deg) scale(${scaleRatio * trScale * activeScaleX}, ${scaleRatio * trScale * activeScaleY})`,
                     opacity: (() => {
                       const isExtractedOrMuted = muteOriginal || activeClipTrack?.muted === true || activeClip?.muted === true || activeClip?.audioExtracted === true;
                       if (!activeClip || !isExtractedOrMuted) return trOpacity;

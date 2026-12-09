@@ -13,7 +13,8 @@ import {
   Image as ImageIcon,
   Cpu,
   Loader2,
-  Shapes
+  Shapes,
+  Wand2
 } from 'lucide-react';
 import { uploadMediaWithProgress } from './utils/uploadHelper.js';
 
@@ -27,6 +28,7 @@ import AudioPanel from './components/AudioPanel.jsx';
 import EnhancePanel from './components/EnhancePanel.jsx';
 import SubtitlesPanel from './components/SubtitlesPanel.jsx';
 import TransitionsPanel from './components/TransitionsPanel.jsx';
+import AnimationsPanel from './components/AnimationsPanel.jsx';
 import MediaPanel from './components/MediaPanel.jsx';
 import ElementsPanel from './components/ElementsPanel.jsx';
 import OverlayPanel from './components/OverlayPanel.jsx';
@@ -70,7 +72,8 @@ export default function App() {
   const [zoomLevel, setZoomLevel] = useState(() => Number(initialUiPrefs.zoomLevel) || 1.0);
 
   // Aspect Ratio & Layout
-  const [targetAspect, setTargetAspect] = useState('auto'); // 'auto' | '9:16' | '16:9' | '1:1' | '4:5'
+  const [targetAspect, setTargetAspect] = useState('auto'); // 'auto' | '9:16' | '16:9' | '1:1' | '4:5' | 'custom'
+  const [customAspectSize, setCustomAspectSize] = useState({ width: 1080, height: 1080 });
 
   // Layer 1: Background Layer (Fundo / Camada Inferior)
   const [backgroundLayer, setBackgroundLayer] = useState(null);
@@ -369,6 +372,7 @@ export default function App() {
     audioClips,
     audioTrack,
     targetAspect,
+    customAspectSize,
     backgroundLayer,
     logoOverlay,
     muteOriginal,
@@ -398,6 +402,7 @@ export default function App() {
     clips,
     selectedClipId,
     targetAspect,
+    customAspectSize,
     backgroundLayer,
     logoOverlay,
     muteOriginal,
@@ -437,6 +442,12 @@ export default function App() {
     setClips(Array.isArray(data.clips) ? data.clips : []);
     setSelectedClipId(data.selectedClipId || (Array.isArray(data.clips) && data.clips[0]?.id) || null);
     setTargetAspect(data.targetAspect || 'auto');
+    if (data.customAspectSize && data.customAspectSize.width > 0 && data.customAspectSize.height > 0) {
+      setCustomAspectSize({
+        width: Number(data.customAspectSize.width),
+        height: Number(data.customAspectSize.height)
+      });
+    }
     setBackgroundLayer(data.backgroundLayer || null);
     setLogoOverlay(
       data.logoOverlay || {
@@ -731,6 +742,7 @@ export default function App() {
     clips,
     selectedClipId,
     targetAspect,
+    customAspectSize,
     backgroundLayer,
     logoOverlay,
     muteOriginal,
@@ -1034,6 +1046,19 @@ export default function App() {
     }
   };
 
+  const applyFirstMediaAspect = (w, h) => {
+    const width = Math.round(Number(w) || 0);
+    const height = Math.round(Number(h) || 0);
+    if (width <= 0 || height <= 0) return;
+    setCustomAspectSize({ width, height });
+    const ratio = width / height;
+    if (Math.abs(ratio - 9 / 16) < 0.03) setTargetAspect('9:16');
+    else if (Math.abs(ratio - 16 / 9) < 0.03) setTargetAspect('16:9');
+    else if (Math.abs(ratio - 1.0) < 0.03) setTargetAspect('1:1');
+    else if (Math.abs(ratio - 0.8) < 0.03) setTargetAspect('4:5');
+    else setTargetAspect('custom');
+  };
+
   // Add video or image from Media Pool at the playhead on the active/selected track
   const handleAddClipToTimeline = (mediaItem) => {
     const isProjectEmpty = !videoUrl || clips.length === 0 || (clips.length === 1 && clips[0].end === 0);
@@ -1083,6 +1108,19 @@ export default function App() {
       setClips([newClip]);
       setSelectedClipId(newClip.id);
       setCurrentTime(0);
+
+      if (mediaItem.width > 0 && mediaItem.height > 0) {
+        applyFirstMediaAspect(mediaItem.width, mediaItem.height);
+      } else if (isImage && mediaItem.url) {
+        const probeImg = new Image();
+        probeImg.onload = () => {
+          if (probeImg.naturalWidth > 0 && probeImg.naturalHeight > 0) {
+            setVideoInfo(prev => ({ ...(prev || {}), width: probeImg.naturalWidth, height: probeImg.naturalHeight }));
+            applyFirstMediaAspect(probeImg.naturalWidth, probeImg.naturalHeight);
+          }
+        };
+        probeImg.src = mediaItem.url;
+      }
     } else {
       setClips(prev => {
         const cleaned = prev.filter(c => c.end > 0).map(c => {
@@ -1282,6 +1320,7 @@ export default function App() {
           clips,
           tracks,
           targetAspect,
+          customAspectSize,
           backgroundLayer: backgroundLayer?.path ? backgroundLayer : null,
           logoOverlay: logoOverlay.enabled ? logoOverlay : null,
           muteOriginal,
@@ -1412,7 +1451,7 @@ export default function App() {
     }
   };
 
-  const VIDEO_SUB_TABS = ['transform', 'trim', 'speed', 'enhance'];
+  const VIDEO_SUB_TABS = ['transform', 'animations', 'trim', 'speed', 'enhance'];
   const FX_SUB_TABS = ['transitions', 'elements', 'overlay'];
 
   const tabs = [
@@ -1500,6 +1539,8 @@ export default function App() {
           enhancement={enhancement}
           targetAspect={targetAspect}
           setTargetAspect={setTargetAspect}
+          customAspectSize={customAspectSize}
+          setCustomAspectSize={setCustomAspectSize}
           videoInfo={videoInfo}
           videoRef={videoRef}
           clips={clips}
@@ -1549,6 +1590,7 @@ export default function App() {
             <div className="flex items-center gap-1 px-3 py-2 border-b border-slate-800/80 bg-[#0c0f19] shrink-0">
               {[
                 { id: 'transform', label: 'Escala & Borda', icon: ZoomIn },
+                { id: 'animations', label: 'Animações', icon: Wand2 },
                 { id: 'trim', label: 'Corte', icon: Scissors },
                 { id: 'speed', label: 'Velocidade', icon: Gauge },
                 { id: 'enhance', label: 'Melhorar / IA', icon: Sparkles }
@@ -1657,8 +1699,19 @@ export default function App() {
                 setCurrentTime={setCurrentTime}
                 videoInfo={videoInfo}
                 targetAspect={targetAspect}
+                customAspectSize={customAspectSize}
                 enhancement={enhancement}
                 setEnhancement={setEnhancement}
+              />
+            )}
+
+            {activeTab === 'animations' && (
+              <AnimationsPanel
+                clips={clips}
+                setClips={setClips}
+                selectedClipId={selectedClipId}
+                selectedClipIds={selectedClipIds}
+                duration={duration}
               />
             )}
 

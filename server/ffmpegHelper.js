@@ -616,6 +616,144 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   return header + events.join('\n');
 }
 
+function appendClipAnimationFilters(filterParts, c, scaledDur, w, h, idx, srcLabel, outLabel, projectHasXfade) {
+  const animIn = c.animIn && c.animIn !== 'none' ? c.animIn : null;
+  const animOut = c.animOut && c.animOut !== 'none' ? c.animOut : null;
+  let inDur = animIn ? Math.max(0.15, Number(c.animInDur) || 0.6) : 0;
+  let outDur = animOut ? Math.max(0.15, Number(c.animOutDur) || 0.6) : 0;
+  if (inDur + outDur > scaledDur && scaledDur > 0.1) {
+    const ratio = scaledDur / (inDur + outDur);
+    inDur *= ratio;
+    outDur *= ratio;
+  }
+  const outSt = Math.max(0, scaledDur - outDur);
+  const inD = inDur.toFixed(3);
+  const outD = outDur.toFixed(3);
+  const outS = outSt.toFixed(3);
+
+  let cur = srcLabel;
+  let step = 0;
+  const nextLbl = () => `anim_${idx}_${++step}`;
+
+  // 1. Scale / Slide / Drop / Tilt-Translate via overlay on black canvas
+  const scaleTerms = [];
+  const xTerms = [];
+  const yTerms = [];
+
+  if (animIn === 'zoom_in' || animIn === 'spin_in') {
+    scaleTerms.push(`if(lt(t,${inD}), 0.35+0.65*(t/${inD}), 1)`);
+  } else if (animIn === 'zoom_out_in') {
+    scaleTerms.push(`if(lt(t,${inD}), 1.65-0.65*(t/${inD}), 1)`);
+  } else if (animIn === 'pop_in' || animIn === 'bounce_in') {
+    scaleTerms.push(`if(lt(t,${inD}), 0.25+0.75*(t/${inD}), 1)`);
+  } else if (animIn === 'spin_zoom_in') {
+    scaleTerms.push(`if(lt(t,${inD}), 0.5+0.5*(t/${inD}), 1)`);
+  } else if (animIn === 'slide_left_in') {
+    xTerms.push(`if(lt(t,${inD}), W*(1-t/${inD}), 0)`);
+  } else if (animIn === 'slide_right_in') {
+    xTerms.push(`if(lt(t,${inD}), -W*(1-t/${inD}), 0)`);
+  } else if (animIn === 'slide_up_in') {
+    yTerms.push(`if(lt(t,${inD}), H*(1-t/${inD}), 0)`);
+  } else if (animIn === 'slide_down_in' || animIn === 'drop_bounce_in') {
+    yTerms.push(`if(lt(t,${inD}), -H*(1-t/${inD}), 0)`);
+  } else if (animIn === 'tilt_left_in') {
+    xTerms.push(`if(lt(t,${inD}), -W*0.65*(1-t/${inD}), 0)`);
+  } else if (animIn === 'tilt_right_in') {
+    xTerms.push(`if(lt(t,${inD}), W*0.65*(1-t/${inD}), 0)`);
+  }
+
+  if (animOut === 'zoom_in_out') {
+    scaleTerms.push(`if(gt(t,${outS}), 1+0.65*((t-${outS})/${outD}), 1)`);
+  } else if (animOut === 'zoom_out_out' || animOut === 'pop_out') {
+    scaleTerms.push(`if(gt(t,${outS}), max(0.08, 1-0.85*((t-${outS})/${outD})), 1)`);
+  } else if (animOut === 'spin_out' || animOut === 'spin_zoom_out') {
+    scaleTerms.push(`if(gt(t,${outS}), max(0.1, 1-0.7*((t-${outS})/${outD})), 1)`);
+  } else if (animOut === 'slide_left_out') {
+    xTerms.push(`if(gt(t,${outS}), -W*((t-${outS})/${outD}), 0)`);
+  } else if (animOut === 'slide_right_out') {
+    xTerms.push(`if(gt(t,${outS}), W*((t-${outS})/${outD}), 0)`);
+  } else if (animOut === 'slide_up_out') {
+    yTerms.push(`if(gt(t,${outS}), -H*((t-${outS})/${outD}), 0)`);
+  } else if (animOut === 'slide_down_out') {
+    yTerms.push(`if(gt(t,${outS}), H*((t-${outS})/${outD}), 0)`);
+  } else if (animOut === 'tilt_left_out') {
+    xTerms.push(`if(gt(t,${outS}), -W*0.65*((t-${outS})/${outD}), 0)`);
+    yTerms.push(`if(gt(t,${outS}), H*0.25*((t-${outS})/${outD}), 0)`);
+  } else if (animOut === 'tilt_right_out') {
+    xTerms.push(`if(gt(t,${outS}), W*0.65*((t-${outS})/${outD}), 0)`);
+    yTerms.push(`if(gt(t,${outS}), H*0.25*((t-${outS})/${outD}), 0)`);
+  }
+
+  if (scaleTerms.length > 0 || xTerms.length > 0 || yTerms.length > 0) {
+    const fgScaled = scaleTerms.length > 0 ? nextLbl() : cur;
+    if (scaleTerms.length > 0) {
+      const zExpr = scaleTerms.join('*');
+      filterParts.push(`[${cur}]scale=w='max(16,trunc(iw*(${zExpr})/2)*2)':h='max(16,trunc(ih*(${zExpr})/2)*2)':eval=frame[${fgScaled}]`);
+    }
+    const bgLbl = nextLbl();
+    const ovLbl = nextLbl();
+    const xExpr = xTerms.length > 0 ? `(W-w)/2+(${xTerms.join('+')})` : '(W-w)/2';
+    const yExpr = yTerms.length > 0 ? `(H-h)/2+(${yTerms.join('+')})` : '(H-h)/2';
+    filterParts.push(`color=c=black:s=${w}x${h}:d=${scaledDur.toFixed(3)},setsar=1[${bgLbl}]`);
+    filterParts.push(`[${bgLbl}][${fgScaled}]overlay=x='${xExpr}':y='${yExpr}':shortest=1[${ovLbl}]`);
+    cur = ovLbl;
+  }
+
+  // 2. Rotation (Spin / Tilt)
+  const rotTerms = [];
+  if (animIn === 'spin_in') rotTerms.push(`if(lt(t,${inD}), -PI*(1-t/${inD}), 0)`);
+  else if (animIn === 'spin_zoom_in') rotTerms.push(`if(lt(t,${inD}), -(PI/2)*(1-t/${inD}), 0)`);
+  else if (animIn === 'tilt_left_in') rotTerms.push(`if(lt(t,${inD}), -0.24*(1-t/${inD}), 0)`);
+  else if (animIn === 'tilt_right_in') rotTerms.push(`if(lt(t,${inD}), 0.24*(1-t/${inD}), 0)`);
+
+  if (animOut === 'spin_out') rotTerms.push(`if(gt(t,${outS}), PI*((t-${outS})/${outD}), 0)`);
+  else if (animOut === 'spin_zoom_out') rotTerms.push(`if(gt(t,${outS}), (PI/2)*((t-${outS})/${outD}), 0)`);
+  else if (animOut === 'tilt_left_out') rotTerms.push(`if(gt(t,${outS}), -0.24*((t-${outS})/${outD}), 0)`);
+  else if (animOut === 'tilt_right_out') rotTerms.push(`if(gt(t,${outS}), 0.24*((t-${outS})/${outD}), 0)`);
+
+  if (rotTerms.length > 0) {
+    const rotLbl = nextLbl();
+    filterParts.push(`[${cur}]rotate='${rotTerms.join('+')}':fillcolor=black[${rotLbl}]`);
+    cur = rotLbl;
+  }
+
+  // 3. Wipes via moving black matte overlay
+  const wipeMatte = (xExpr, yExpr, durStr) => {
+    const mLbl = nextLbl();
+    const oLbl = nextLbl();
+    filterParts.push(`color=c=black:s=${w}x${h}:d=${durStr},setsar=1[${mLbl}]`);
+    filterParts.push(`[${cur}][${mLbl}]overlay=x='${xExpr}':y='${yExpr}':eof_action=pass[${oLbl}]`);
+    cur = oLbl;
+  };
+  if (animIn === 'wipe_right_in') wipeMatte(`W*(t/${inD})`, '0', inD);
+  else if (animIn === 'wipe_left_in') wipeMatte(`-W*(t/${inD})`, '0', inD);
+  else if (animIn === 'wipe_down_in') wipeMatte('0', `H*(t/${inD})`, inD);
+  else if (animIn === 'wipe_up_in') wipeMatte('0', `-H*(t/${inD})`, inD);
+
+  if (animOut === 'wipe_left_out') wipeMatte(`if(gte(t,${outS}), W*(1-(t-${outS})/${outD}), W*2)`, '0', scaledDur.toFixed(3));
+  else if (animOut === 'wipe_right_out') wipeMatte(`if(gte(t,${outS}), -W*(1-(t-${outS})/${outD}), -W*2)`, '0', scaledDur.toFixed(3));
+  else if (animOut === 'wipe_up_out') wipeMatte('0', `if(gte(t,${outS}), H*(1-(t-${outS})/${outD}), H*2)`, scaledDur.toFixed(3));
+  else if (animOut === 'wipe_down_out') wipeMatte('0', `if(gte(t,${outS}), -H*(1-(t-${outS})/${outD}), -H*2)`, scaledDur.toFixed(3));
+
+  // 4. Opacity Fades / Flashes / Curtains fallback
+  const postFilters = [];
+  if (animIn === 'flash_in') {
+    postFilters.push(`fade=t=in:st=0:d=${inD}:c=white`);
+  } else if (['fade_in', 'blur_in', 'zoom_in', 'zoom_out_in', 'pop_in', 'bounce_in', 'spin_in', 'spin_zoom_in', 'tilt_left_in', 'tilt_right_in', 'curtain_h_in', 'curtain_v_in', 'circle_in'].includes(animIn)) {
+    postFilters.push(`fade=t=in:st=0:d=${inD}`);
+  }
+  if (animOut === 'flash_white_out') {
+    postFilters.push(`fade=t=out:st=${outS}:d=${outD}:c=white`);
+  } else if (['fade_out', 'blur_out', 'zoom_in_out', 'zoom_out_out', 'pop_out', 'spin_out', 'spin_zoom_out', 'tilt_left_out', 'tilt_right_out', 'curtain_h_out', 'curtain_v_out', 'circle_out'].includes(animOut)) {
+    postFilters.push(`fade=t=out:st=${outS}:d=${outD}`);
+  }
+  if (projectHasXfade) {
+    postFilters.push('fps=30,settb=AVTB');
+  }
+
+  filterParts.push(`[${cur}]${postFilters.length > 0 ? postFilters.join(',') : 'null'}[${outLabel}]`);
+}
+
 function buildFfmpegPiecewiseExpr(keyframes, fallbackValue, scaleFactor = 1, timeOffset = 0) {
   if (!Array.isArray(keyframes) || keyframes.length === 0) {
     return (Number(fallbackValue) * scaleFactor).toFixed(4);
@@ -661,7 +799,8 @@ export function executeRender({
   clips = null,
   tracks = [],
   trim = null,
-  targetAspect = 'original', // 'original' | '9:16' | '16:9' | '1:1' | '4:5'
+  targetAspect = 'original', // 'original' | '9:16' | '16:9' | '1:1' | '4:5' | 'custom'
+  customAspectSize = null,
   backgroundLayer = null, // { path, type }
   logoOverlay = null, // { path, position: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'center', scale: 15, opacity: 100 }
   muteOriginal = false,
@@ -845,6 +984,9 @@ export function executeRender({
       canvasW = 1080; canvasH = 1080;
     } else if (targetAspect === '4:5') {
       canvasW = 1080; canvasH = 1350;
+    } else if (targetAspect === 'custom' && customAspectSize?.width > 0 && customAspectSize?.height > 0) {
+      canvasW = Math.max(64, Math.round(Number(customAspectSize.width) / 2) * 2);
+      canvasH = Math.max(64, Math.round(Number(customAspectSize.height) / 2) * 2);
     }
 
     const refW = canvasW > 0 ? canvasW : baseW;
@@ -946,8 +1088,13 @@ export function executeRender({
         fgChain += `,setsar=1`;
         filterParts.push(`[${fgSub}_in]${fgChain}[${fgSub}]`);
 
-        const xfadeSync = projectHasXfade ? ',fps=30,settb=AVTB' : '';
-        filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'${xfadeSync}[${vLabel}]`);
+        const hasClipAnim = (c.animIn && c.animIn !== 'none') || (c.animOut && c.animOut !== 'none');
+        const xfadeSync = (!hasClipAnim && projectHasXfade) ? ',fps=30,settb=AVTB' : '';
+        const vTargetLbl = hasClipAnim ? `preanim_${idx}` : vLabel;
+        filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'${xfadeSync}[${vTargetLbl}]`);
+        if (hasClipAnim) {
+          appendClipAnimationFilters(filterParts, c, scaledDur, targetCanvasW, targetCanvasH, idx, vTargetLbl, vLabel, projectHasXfade);
+        }
 
         if (!srcHasAudio) {
           filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
@@ -1038,7 +1185,12 @@ export function executeRender({
         }
       }
 
-      filterParts.push(`[${vSrc}:v]${vFilters}[${vLabel}]`);
+      const hasClipAnim = (c.animIn && c.animIn !== 'none') || (c.animOut && c.animOut !== 'none');
+      const vTargetLbl = hasClipAnim ? `preanim_${idx}` : vLabel;
+      filterParts.push(`[${vSrc}:v]${vFilters}[${vTargetLbl}]`);
+      if (hasClipAnim) {
+        appendClipAnimationFilters(filterParts, c, scaledDur, targetCanvasW, targetCanvasH, idx, vTargetLbl, vLabel, projectHasXfade);
+      }
       if (!srcHasAudio) {
         filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
       } else {

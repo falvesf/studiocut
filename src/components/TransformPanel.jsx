@@ -12,6 +12,7 @@ export default function TransformPanel({
   setCurrentTime = () => {},
   videoInfo,
   targetAspect = 'auto',
+  customAspectSize = { width: 1080, height: 1080 },
   enhancement = 'none',
   setEnhancement = () => {}
 }) {
@@ -92,6 +93,9 @@ export default function TransformPanel({
     else if (targetAspect === '16:9') cAspect = 16 / 9;
     else if (targetAspect === '1:1') cAspect = 1.0;
     else if (targetAspect === '4:5') cAspect = 4 / 5;
+    else if (targetAspect === 'custom' && customAspectSize?.width > 0 && customAspectSize?.height > 0) {
+      cAspect = customAspectSize.width / customAspectSize.height;
+    }
 
     let factor = 1.0;
     if (vAspect > cAspect) {

@@ -38,3 +38,37 @@ export const TRANSITIONS_CATALOG = [
 export function getTransitionMeta(id) {
   return TRANSITIONS_CATALOG.find((t) => t.id === id) || TRANSITIONS_CATALOG[0];
 }
+
+const TRANSITION_USAGE_KEY = 'studiocut_transition_usage_v1';
+const DEFAULT_TOP_TRANSITIONS = ['fade', 'dissolve', 'slideleft', 'wipeleft', 'zoomin'];
+
+export function recordTransitionUsage(id) {
+  if (!id || id === 'none') return;
+  try {
+    const raw = localStorage.getItem(TRANSITION_USAGE_KEY);
+    const counts = raw ? JSON.parse(raw) : {};
+    counts[id] = (Number(counts[id]) || 0) + 1;
+    localStorage.setItem(TRANSITION_USAGE_KEY, JSON.stringify(counts));
+  } catch (e) {}
+}
+
+export function getTopTransitions(limit = 5) {
+  let counts = {};
+  try {
+    const raw = localStorage.getItem(TRANSITION_USAGE_KEY);
+    if (raw) counts = JSON.parse(raw) || {};
+  } catch (e) {}
+
+  const valid = TRANSITIONS_CATALOG.filter((t) => t.id !== 'none');
+  const sorted = [...valid].sort((a, b) => {
+    const diff = (Number(counts[b.id]) || 0) - (Number(counts[a.id]) || 0);
+    if (diff !== 0) return diff;
+    const defA = DEFAULT_TOP_TRANSITIONS.indexOf(a.id);
+    const defB = DEFAULT_TOP_TRANSITIONS.indexOf(b.id);
+    if (defA !== -1 && defB !== -1) return defA - defB;
+    if (defA !== -1) return -1;
+    if (defB !== -1) return 1;
+    return 0;
+  });
+  return sorted.slice(0, limit);
+}
