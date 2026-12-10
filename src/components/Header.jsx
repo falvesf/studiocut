@@ -5,6 +5,7 @@ export default function Header({
   onUploadClick,
   onExportClick,
   hasVideo,
+  hasAudioOnly = false,
   isRendering,
   undo = () => {},
   redo = () => {},
@@ -162,15 +163,15 @@ export default function Header({
 
         <button
           onClick={onExportClick}
-          disabled={!hasVideo || isRendering}
+          disabled={(!hasVideo && !hasAudioOnly) || isRendering}
           className={`flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-bold transition shadow-lg cursor-pointer ${
-            hasVideo && !isRendering
+            (hasVideo || hasAudioOnly) && !isRendering
               ? 'bg-gradient-to-r from-indigo-600 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white shadow-indigo-600/30'
               : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-800'
           }`}
         >
           <Download className="w-4 h-4" />
-          <span>Exportar Vídeo</span>
+          <span>{hasAudioOnly && !hasVideo ? 'Exportar Áudio' : 'Exportar Vídeo'}</span>
         </button>
       </div>
     </header>

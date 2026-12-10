@@ -722,7 +722,12 @@ app.post('/api/render', async (req, res) => {
   const options = req.body;
   const { inputVideo } = options;
 
-  if (!inputVideo || !fs.existsSync(inputVideo)) {
+  const ALLOWED_FORMATS = new Set(['mp4', 'mkv', 'mov', 'webm', 'mp3', 'wav', 'ogg', 'm4a']);
+  const fmt = ALLOWED_FORMATS.has(String(options.format || '').toLowerCase()) ? String(options.format).toLowerCase() : 'mp4';
+  const isAudioOnly = ['mp3', 'wav', 'ogg', 'm4a'].includes(fmt);
+  const hasAudioSources = (Array.isArray(options.audioClips) && options.audioClips.length > 0) || Boolean(options.audioTrack?.path);
+
+  if ((!inputVideo || !fs.existsSync(inputVideo)) && !(isAudioOnly && hasAudioSources)) {
     return res.status(400).json({ error: 'Arquivo de entrada inexistente' });
   }
 
@@ -737,8 +742,6 @@ app.post('/api/render', async (req, res) => {
 
   sendEvent('status', { message: 'Iniciando renderização...' });
 
-  const ALLOWED_FORMATS = new Set(['mp4', 'mkv', 'mov', 'webm', 'mp3', 'wav', 'ogg', 'm4a']);
-  const fmt = ALLOWED_FORMATS.has(String(options.format || '').toLowerCase()) ? String(options.format).toLowerCase() : 'mp4';
   const rawName = String(options.filename || '').trim().replace(/\.(mp4|mkv|mov|webm|mp3|wav|ogg|m4a)$/i, '').replace(/[\\/:*?"<>|]+/g, '_').trim();
   const outFilename = rawName ? `${rawName}.${fmt}` : `StudioCut_Export_${Date.now()}.${fmt}`;
   const outputVideo = path.join(OUTPUT_DIR, outFilename);

@@ -1668,7 +1668,8 @@ export default function App() {
       <Header
         onUploadClick={() => fileInputRef.current?.click()}
         onExportClick={() => setIsExportOpen(true)}
-        hasVideo={!!videoUrl}
+        hasVideo={!!videoUrl || clips.length > 0}
+        hasAudioOnly={!(!!videoUrl || clips.length > 0) && (audioClips.length > 0 || !!audioTrack)}
         isRendering={isRendering}
         undo={undo}
         redo={redo}
@@ -2061,6 +2062,7 @@ export default function App() {
       <ExportModal
         isOpen={isExportOpen}
         projectName={projectName}
+        audioOnlyProject={!(!!videoUrl || clips.length > 0) && (audioClips.length > 0 || !!audioTrack)}
         onClose={() => {
           setIsExportOpen(false);
           if (!isRendering) setRenderedResult(null);

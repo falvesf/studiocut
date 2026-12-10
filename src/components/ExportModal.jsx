@@ -20,7 +20,8 @@ export default function ExportModal({
   isRendering,
   renderProgress,
   renderedResult,
-  systemInfo = null
+  systemInfo = null,
+  audioOnlyProject = false
 }) {
   const [resolution, setResolution] = useState('original');
   const [useHardware, setUseHardware] = useState(true);
@@ -46,8 +47,11 @@ export default function ExportModal({
     if (isOpen) {
       const defaultName = projectName && projectName !== 'Sem título' ? projectName : '';
       setExportFilename(defaultName);
+      if (audioOnlyProject && !['mp3', 'wav', 'ogg', 'm4a'].includes(format)) {
+        setFormat('mp3');
+      }
     }
-  }, [isOpen, projectName]);
+  }, [isOpen, projectName, audioOnlyProject]);
 
   const handleSaveToDisk = async () => {
     if (!renderedResult?.url) return;

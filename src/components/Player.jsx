@@ -12,7 +12,8 @@ import {
   Monitor,
   Eye,
   EyeOff,
-  Layers
+  Layers,
+  Music
 } from 'lucide-react';
 import { evaluateKeyframes } from '../utils/keyframeHelper.js';
 import { computeClipAnimationFrame } from '../utils/animationsCatalog.js';
@@ -1848,6 +1849,28 @@ export default function Player({
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
           </>
+          ) : (effectiveAudioList.length > 0 || duration > 0) ? (
+          <div className="flex flex-col items-center justify-center p-8 text-center">
+            <button
+              type="button"
+              onClick={togglePlay}
+              className="w-20 h-20 rounded-full bg-gradient-to-br from-emerald-500/20 to-indigo-500/20 border-2 border-emerald-400/50 hover:border-emerald-300 flex items-center justify-center mb-4 shadow-lg shadow-emerald-500/15 transition cursor-pointer group"
+              title="Reproduzir / Pausar Áudio (Espaço)"
+            >
+              {isPlaying ? (
+                <Pause className="w-8 h-8 text-emerald-300" />
+              ) : (
+                <Play className="w-8 h-8 text-emerald-300 ml-1 group-hover:scale-110 transition" />
+              )}
+            </button>
+            <div className="flex items-center gap-2 text-emerald-300 font-bold text-sm">
+              <Music className="w-4 h-4" />
+              <span>Modo Estúdio de Áudio</span>
+            </div>
+            <p className="text-xs text-slate-400 mt-1 max-w-[300px]">
+              {effectiveAudioList.length} faixa(s) de áudio pronta(s) para pré-visualização e exportação em MP3, WAV, OGG ou M4A.
+            </p>
+          </div>
           ) : (
           <div className="flex flex-col items-center justify-center p-8 text-center text-slate-500">
             <div className="w-16 h-16 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-center mb-3">
@@ -1912,7 +1935,7 @@ export default function Player({
 
       {/* Bottom Floating Controls Bar */ }
     {
-      videoUrl && (
+      (videoUrl || clips.length > 0 || effectiveAudioList.length > 0 || duration > 0) && (
         <div className="w-full max-w-2xl mx-auto mt-2 px-4 py-2 rounded-xl bg-[#141724]/95 backdrop-blur-md border border-slate-800 flex items-center justify-between shadow-lg shrink-0 z-30">
           {/* Left: Timecode */}
           <div className="flex items-center gap-2 font-mono text-xs text-slate-300">

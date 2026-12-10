@@ -1068,16 +1068,111 @@ export function executeRender({
 
     const hiddenTrackIds = new Set((tracks || []).filter(t => t.visible === false).map(t => t.id));
     const mutedTrackIds = new Set((tracks || []).filter(t => t.muted === true).map(t => t.id));
+    const mutedAudioTrackIds = new Set((audioTracks || []).filter(t => t.muted === true).map(t => t.id));
+    const reqFmt = String(outputFormat || 'mp4').toLowerCase();
+    const isAudioOnlyFormat = ['mp3', 'wav', 'ogg', 'm4a'].includes(reqFmt);
 
     let allTimelineClips = [];
     if (clips && clips.length > 0) {
       allTimelineClips = clips
         .filter(c => c.end > c.start && !hiddenTrackIds.has(c.trackId))
         .sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0));
-    } else if (trim) {
+    } else if (trim && inputVideo && fs.existsSync(inputVideo)) {
       allTimelineClips = [{ start: trim.start || 0, end: trim.end || totalDuration, transitionToNext: 'none', videoPath: inputVideo }];
-    } else {
+    } else if (inputVideo && fs.existsSync(inputVideo)) {
       allTimelineClips = [{ start: 0, end: totalDuration, transitionToNext: 'none', videoPath: inputVideo }];
+    }
+
+    // Fast dedicated path when exporting an Audio-Only project (no video/image clips)
+    if (isAudioOnlyFormat && allTimelineClips.length === 0) {
+      const activeAudioClips = (audioClips && audioClips.length > 0
+        ? audioClips
+        : (audioTrack && audioTrack.path ? [{
+            path: audioTrack.path,
+            start: 0,
+            end: audioTrack.duration || totalDuration || 0,
+            timelineStart: 0,
+            volume: audioVolume,
+            speed: 1.0,
+            fadeIn: 0,
+            fadeOut: 0,
+            muted: false
+          }] : [])
+      ).filter(ac => ac && ac.path && fs.existsSync(ac.path) && !ac.muted && !mutedAudioTrackIds.has(ac.audioTrackId));
+
+      if (activeAudioClips.length === 0) {
+        return reject(new Error('O projeto não possui nenhuma faixa de áudio ativa para exportar.'));
+      }
+
+      const audioFilterParts = [];
+      const audioLabels = [];
+      let maxAudioDur = 0;
+
+      activeAudioClips.forEach((ac, idx) => {
+        args.push('-i', ac.path);
+        const aStart = Math.max(0, ac.start || 0);
+        const aEnd = ac.end || ac.duration || 0;
+        const aSpeed = Math.max(0.5, Math.min(2.0, ac.speed || 1.0));
+        const aVol = ac.volume !== undefined ? ac.volume : 1.0;
+        const aDelayMs = Math.max(0, Math.round((ac.timelineStart || 0) * 1000));
+        const aDurOut = aEnd > aStart ? (aEnd - aStart) / aSpeed : 0;
+        maxAudioDur = Math.max(maxAudioDur, (ac.timelineStart || 0) + aDurOut);
+
+        const chain = [
+          `atrim=start=${aStart}${aEnd > aStart ? `:end=${aEnd}` : ''}`,
+          'asetpts=PTS-STARTPTS'
+        ];
+        if (Math.abs(aSpeed - 1.0) > 0.01) chain.push(`atempo=${aSpeed}`);
+        if (ac.keyframes?.volume?.length > 0) {
+          const volExpr = buildFfmpegPiecewiseExpr(ac.keyframes.volume, aVol);
+          chain.push(`volume='${volExpr}':eval=frame`);
+        } else if (aVol !== 1.0) {
+          chain.push(`volume=${aVol}`);
+        }
+        if (ac.fadeIn > 0) chain.push(`afade=t=in:st=0:d=${ac.fadeIn}`);
+        if (ac.fadeOut > 0 && aDurOut > ac.fadeOut) {
+          chain.push(`afade=t=out:st=${(aDurOut - ac.fadeOut).toFixed(3)}:d=${ac.fadeOut}`);
+        }
+        if (aDelayMs > 0) chain.push(`adelay=${aDelayMs}|${aDelayMs}`);
+
+        const lbl = `[ao${idx}]`;
+        audioFilterParts.push(`[${idx}:a]${chain.join(',')}${lbl}`);
+        audioLabels.push(lbl);
+      });
+
+      if (audioLabels.length === 1) {
+        audioFilterParts.push(`${audioLabels[0]}anull[finala]`);
+      } else {
+        audioFilterParts.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0[finala]`);
+      }
+
+      args.push('-filter_complex', audioFilterParts.join(';'), '-map', '[finala]', '-vn');
+      if (reqFmt === 'mp3') args.push('-c:a', 'libmp3lame', '-b:a', '320k');
+      else if (reqFmt === 'wav') args.push('-c:a', 'pcm_s16le');
+      else if (reqFmt === 'ogg') args.push('-c:a', 'libvorbis', '-q:a', '6');
+      else if (reqFmt === 'm4a') args.push('-c:a', 'aac', '-b:a', '256k');
+      args.push(outputVideo);
+
+      const ff = spawn(getFFmpegPath(), args);
+      let stderr = '';
+      ff.stderr.on('data', (chunk) => {
+        const line = chunk.toString();
+        stderr += line;
+        const m = line.match(/time=(\d+):(\d+):(\d+\.\d+)/);
+        if (m && maxAudioDur > 0) {
+          const secs = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+          onProgress({ percent: Math.min(99, Math.round((secs / maxAudioDur) * 100)) });
+        }
+      });
+      ff.on('close', (code) => {
+        if (code === 0 && fs.existsSync(outputVideo)) {
+          onProgress({ percent: 100 });
+          resolve({ success: true, outputVideo });
+        } else {
+          reject(new Error(`Erro ao exportar áudio (${code}): ${stderr.slice(-400)}`));
+        }
+      });
+      return;
     }
 
     const bgTimelineClips = allTimelineClips.filter(c => c.layerRole === 'background' && c.videoPath && fs.existsSync(c.videoPath));
@@ -1137,7 +1232,6 @@ export function executeRender({
     let nextInputIdx = uniqueVideos.length;
 
     // Active independent audio clips (excluding muted clips and muted audio tracks)
-    const mutedAudioTrackIds = new Set((audioTracks || []).filter(t => t.muted === true).map(t => t.id));
     const activeAudioClips = (audioClips || []).filter(
       ac => !ac.muted && !mutedAudioTrackIds.has(ac.audioTrackId) && ac.path && fs.existsSync(ac.path)
     );
