@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { FolderPlus, Film, Music, Image as ImageIcon, Plus, Trash2, Layers, ShieldCheck, Check, Cpu, Loader2, Globe, Search, Download, Key, Play, Pause } from 'lucide-react';
+import { FolderPlus, Film, Music, Image as ImageIcon, Plus, Trash2, Layers, ShieldCheck, Check, Cpu, Loader2, Globe, Search, Download, Key, Play, Pause, ArrowDownAZ, ArrowUpZA, Clock } from 'lucide-react';
 import { uploadMediaWithProgress } from '../utils/uploadHelper.js';
 import { useDialog } from './DialogProvider.jsx';
 import { formatHMS } from '../utils/timeFormat.js';
@@ -7,7 +7,10 @@ import { formatHMS } from '../utils/timeFormat.js';
 export default function MediaPanel({
   mediaList = [],
   setMediaList,
+  allLibraryMedia = [],
+  setAllLibraryMedia = () => {},
   onAddClipToTimeline,
+  onAddBatchToTimeline = null,
   onSetAudioTrack,
   onSetLogoOverlay,
   onSetBackgroundLayer,
@@ -21,8 +24,12 @@ export default function MediaPanel({
   const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState(null);
 
-  // Sub-tab: 'local' (Project Media) | 'online' (Free Online Stock)
+  // Sub-tab: 'local' (Project Media) | 'shared' (Other Projects) | 'online' (Free Online Stock)
   const [mediaSubTab, setMediaSubTab] = useState('local');
+  const [sharedQuery, setSharedQuery] = useState('');
+  const [sortMode, setSortMode] = useState('az'); // 'az' | 'za' | 'recent'
+  const [selectedMediaIds, setSelectedMediaIds] = useState([]);
+  const [lastSelectedMediaId, setLastSelectedMediaId] = useState(null);
   const [stockType, setStockType] = useState('audio'); // 'audio' | 'image' | 'video'
   const [stockQuery, setStockQuery] = useState('motivational');
   const [stockResults, setStockResults] = useState([]);
@@ -175,6 +182,7 @@ export default function MediaPanel({
           height: data.info?.height || item.height || 0
         };
         setMediaList(prev => [newMedia, ...prev]);
+        setAllLibraryMedia(prev => prev.some(m => m.url === newMedia.url) ? prev : [newMedia, ...prev]);
       }
 
       setMediaSubTab('local');
@@ -272,9 +280,47 @@ export default function MediaPanel({
     );
   };
 
-  const externalMediaList = mediaList.filter(
+  const rawExternalMediaList = mediaList.filter(
     (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
   );
+
+  const externalMediaList = [...rawExternalMediaList].sort((a, b) => {
+    if (sortMode === 'recent') return 0;
+    const nameA = (a.name || a.filename || '').toLowerCase();
+    const nameB = (b.name || b.filename || '').toLowerCase();
+    const cmp = nameA.localeCompare(nameB, 'pt-BR', { numeric: true, sensitivity: 'base' });
+    return sortMode === 'za' ? -cmp : cmp;
+  });
+
+  const projectMediaKeys = new Set(
+    externalMediaList.flatMap(m => [m.url, m.path, m.filename].filter(Boolean))
+  );
+  const otherProjectsMedia = allLibraryMedia.filter((m) => {
+    if (!m || String(m.url || '').startsWith('/elements/') || /(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')) {
+      return false;
+    }
+    const keys = [m.url, m.path, m.filename].filter(Boolean);
+    if (keys.some(k => projectMediaKeys.has(k))) return false;
+    if (sharedQuery.trim()) {
+      return (m.name || m.filename || '').toLowerCase().includes(sharedQuery.trim().toLowerCase());
+    }
+    return true;
+  });
+
+  const handleImportFromOtherProject = (item, alsoAddToTimeline = false) => {
+    const exists = mediaList.some(m => m.url === item.url || (item.path && m.path === item.path));
+    const cloned = exists ? item : { ...item, id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` };
+    if (!exists) {
+      setMediaList(prev => [cloned, ...prev]);
+    }
+    if (alsoAddToTimeline) {
+      if (cloned.type === 'audio') {
+        onSetAudioTrack(cloned);
+      } else {
+        onAddClipToTimeline(cloned);
+      }
+    }
+  };
 
   return (
     <div className="space-y-4 text-xs">
@@ -290,35 +336,117 @@ export default function MediaPanel({
         </div>
       </div>
 
-      {/* Sub-tabs: Local Project Media vs Free Online Library */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-900 rounded-xl border border-slate-800">
+      {/* Sub-tabs: Local Project Media vs Other Projects vs Free Online Library */}
+      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-900 rounded-xl border border-slate-800">
         <button
           type="button"
           onClick={() => setMediaSubTab('local')}
-          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+          className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
             mediaSubTab === 'local'
               ? 'bg-indigo-600 text-white shadow'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <FolderPlus className="w-3.5 h-3.5" />
-          Do Projeto ({externalMediaList.length})
+          <FolderPlus className="w-3 h-3 shrink-0" />
+          <span className="truncate">Projeto ({externalMediaList.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMediaSubTab('shared')}
+          className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
+            mediaSubTab === 'shared'
+              ? 'bg-amber-600 text-white shadow'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+          title="Reaproveitar mídias importadas em outros projetos"
+        >
+          <Layers className="w-3 h-3 shrink-0" />
+          <span className="truncate">Outros ({otherProjectsMedia.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setMediaSubTab('online')}
-          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+          className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
             mediaSubTab === 'online'
               ? 'bg-cyan-600 text-white shadow'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Globe className="w-3.5 h-3.5" />
-          Biblioteca Online
+          <Globe className="w-3 h-3 shrink-0" />
+          <span className="truncate">Online</span>
         </button>
       </div>
 
-      {mediaSubTab === 'online' ? (
+      {mediaSubTab === 'shared' ? (
+        <div className="space-y-3">
+          <div className="p-2.5 rounded-xl bg-amber-950/25 border border-amber-500/30 space-y-2">
+            <p className="text-[10px] text-amber-200 leading-snug">
+              Mídias salvas em outros projetos. Clique em <strong>+ Trazer</strong> para adicioná-las ao projeto atual.
+            </p>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={sharedQuery}
+                onChange={(e) => setSharedQuery(e.target.value)}
+                placeholder="Filtrar mídias de outros projetos..."
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg pl-8 pr-2.5 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+          </div>
+
+          {otherProjectsMedia.length === 0 ? (
+            <div className="p-6 text-center text-slate-500 border border-slate-800 rounded-xl bg-slate-900/40">
+              Nenhuma mídia de outro projeto disponível{sharedQuery ? ' para este filtro' : ''}.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2 max-h-[500px] overflow-y-auto pr-1">
+              {otherProjectsMedia.map((item) => (
+                <div
+                  key={item.id || item.url}
+                  className="rounded-xl bg-slate-900 border border-slate-800 hover:border-amber-500/60 overflow-hidden transition flex flex-col"
+                >
+                  <div className="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
+                    {item.type === 'audio' ? (
+                      <Music className="w-6 h-6 text-emerald-400" />
+                    ) : item.type === 'video' ? (
+                      <video src={item.url} className="w-full h-full object-cover opacity-85" muted preload="metadata" />
+                    ) : (
+                      <img src={item.url} alt={item.name} className="w-full h-full object-cover" />
+                    )}
+                    <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-slate-200 font-mono text-[8px]">
+                      {item.type === 'audio' || item.type === 'video' ? formatHMS(item.duration || 0) : 'IMG'}
+                    </span>
+                  </div>
+                  <div className="p-1.5 space-y-1.5">
+                    <p className="text-[10px] font-semibold text-slate-200 truncate" title={item.name || item.filename}>
+                      {item.name || item.filename}
+                    </p>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleImportFromOtherProject(item, false)}
+                        className="flex-1 py-1 rounded bg-amber-600/80 hover:bg-amber-500 text-white font-bold text-[9px] cursor-pointer transition"
+                        title="Trazer para o Banco de Mídias deste projeto"
+                      >
+                        + Trazer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleImportFromOtherProject(item, true)}
+                        className="px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[9px] cursor-pointer transition"
+                        title="Trazer e já inserir na linha do tempo"
+                      >
+                        Usar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : mediaSubTab === 'online' ? (
         <div className="space-y-3">
           {/* Stock Type Selector */}
           <div className="grid grid-cols-3 gap-1">
@@ -328,9 +456,47 @@ export default function MediaPanel({
               { id: 'video', label: 'Vídeos', icon: Film }
             ].map((t) => {
               const Icon = t.icon;
-              const externalMediaList = mediaList.filter(
+              const rawExternalMediaList = mediaList.filter(
     (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
   );
+
+  const externalMediaList = [...rawExternalMediaList].sort((a, b) => {
+    if (sortMode === 'recent') return 0;
+    const nameA = (a.name || a.filename || '').toLowerCase();
+    const nameB = (b.name || b.filename || '').toLowerCase();
+    const cmp = nameA.localeCompare(nameB, 'pt-BR', { numeric: true, sensitivity: 'base' });
+    return sortMode === 'za' ? -cmp : cmp;
+  });
+
+  const projectMediaKeys = new Set(
+    externalMediaList.flatMap(m => [m.url, m.path, m.filename].filter(Boolean))
+  );
+  const otherProjectsMedia = allLibraryMedia.filter((m) => {
+    if (!m || String(m.url || '').startsWith('/elements/') || /(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')) {
+      return false;
+    }
+    const keys = [m.url, m.path, m.filename].filter(Boolean);
+    if (keys.some(k => projectMediaKeys.has(k))) return false;
+    if (sharedQuery.trim()) {
+      return (m.name || m.filename || '').toLowerCase().includes(sharedQuery.trim().toLowerCase());
+    }
+    return true;
+  });
+
+  const handleImportFromOtherProject = (item, alsoAddToTimeline = false) => {
+    const exists = mediaList.some(m => m.url === item.url || (item.path && m.path === item.path));
+    const cloned = exists ? item : { ...item, id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` };
+    if (!exists) {
+      setMediaList(prev => [cloned, ...prev]);
+    }
+    if (alsoAddToTimeline) {
+      if (cloned.type === 'audio') {
+        onSetAudioTrack(cloned);
+      } else {
+        onAddClipToTimeline(cloned);
+      }
+    }
+  };
 
   return (
                 <button
@@ -495,9 +661,47 @@ export default function MediaPanel({
                 const isPixabay = String(item.source || '').toLowerCase().includes('pixabay');
 
                 if (stockType === 'audio') {
-                  const externalMediaList = mediaList.filter(
+                  const rawExternalMediaList = mediaList.filter(
     (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
   );
+
+  const externalMediaList = [...rawExternalMediaList].sort((a, b) => {
+    if (sortMode === 'recent') return 0;
+    const nameA = (a.name || a.filename || '').toLowerCase();
+    const nameB = (b.name || b.filename || '').toLowerCase();
+    const cmp = nameA.localeCompare(nameB, 'pt-BR', { numeric: true, sensitivity: 'base' });
+    return sortMode === 'za' ? -cmp : cmp;
+  });
+
+  const projectMediaKeys = new Set(
+    externalMediaList.flatMap(m => [m.url, m.path, m.filename].filter(Boolean))
+  );
+  const otherProjectsMedia = allLibraryMedia.filter((m) => {
+    if (!m || String(m.url || '').startsWith('/elements/') || /(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')) {
+      return false;
+    }
+    const keys = [m.url, m.path, m.filename].filter(Boolean);
+    if (keys.some(k => projectMediaKeys.has(k))) return false;
+    if (sharedQuery.trim()) {
+      return (m.name || m.filename || '').toLowerCase().includes(sharedQuery.trim().toLowerCase());
+    }
+    return true;
+  });
+
+  const handleImportFromOtherProject = (item, alsoAddToTimeline = false) => {
+    const exists = mediaList.some(m => m.url === item.url || (item.path && m.path === item.path));
+    const cloned = exists ? item : { ...item, id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` };
+    if (!exists) {
+      setMediaList(prev => [cloned, ...prev]);
+    }
+    if (alsoAddToTimeline) {
+      if (cloned.type === 'audio') {
+        onSetAudioTrack(cloned);
+      } else {
+        onAddClipToTimeline(cloned);
+      }
+    }
+  };
 
   return (
                     <div
@@ -584,9 +788,47 @@ export default function MediaPanel({
                   );
                 }
 
-                const externalMediaList = mediaList.filter(
+                const rawExternalMediaList = mediaList.filter(
     (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
   );
+
+  const externalMediaList = [...rawExternalMediaList].sort((a, b) => {
+    if (sortMode === 'recent') return 0;
+    const nameA = (a.name || a.filename || '').toLowerCase();
+    const nameB = (b.name || b.filename || '').toLowerCase();
+    const cmp = nameA.localeCompare(nameB, 'pt-BR', { numeric: true, sensitivity: 'base' });
+    return sortMode === 'za' ? -cmp : cmp;
+  });
+
+  const projectMediaKeys = new Set(
+    externalMediaList.flatMap(m => [m.url, m.path, m.filename].filter(Boolean))
+  );
+  const otherProjectsMedia = allLibraryMedia.filter((m) => {
+    if (!m || String(m.url || '').startsWith('/elements/') || /(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')) {
+      return false;
+    }
+    const keys = [m.url, m.path, m.filename].filter(Boolean);
+    if (keys.some(k => projectMediaKeys.has(k))) return false;
+    if (sharedQuery.trim()) {
+      return (m.name || m.filename || '').toLowerCase().includes(sharedQuery.trim().toLowerCase());
+    }
+    return true;
+  });
+
+  const handleImportFromOtherProject = (item, alsoAddToTimeline = false) => {
+    const exists = mediaList.some(m => m.url === item.url || (item.path && m.path === item.path));
+    const cloned = exists ? item : { ...item, id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` };
+    if (!exists) {
+      setMediaList(prev => [cloned, ...prev]);
+    }
+    if (alsoAddToTimeline) {
+      if (cloned.type === 'audio') {
+        onSetAudioTrack(cloned);
+      } else {
+        onAddClipToTimeline(cloned);
+      }
+    }
+  };
 
   return (
                   <div
@@ -748,11 +990,76 @@ export default function MediaPanel({
 
       {/* Media cards list */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-1.5 flex-wrap">
           <span className="font-bold text-slate-300 block text-[11px]">
             Arquivos Disponíveis ({externalMediaList.length})
           </span>
-          <span className="text-[10px] text-slate-500">Clique para adicionar às camadas</span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSortMode(prev => prev === 'az' ? 'za' : prev === 'za' ? 'recent' : 'az')}
+              className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
+              title="Alterar ordenação: A-Z / Z-A / Recentes"
+            >
+              {sortMode === 'az' ? (
+                <>
+                  <ArrowDownAZ className="w-3 h-3 text-cyan-400" />
+                  <span>A-Z</span>
+                </>
+              ) : sortMode === 'za' ? (
+                <>
+                  <ArrowUpZA className="w-3 h-3 text-amber-400" />
+                  <span>Z-A</span>
+                </>
+              ) : (
+                <>
+                  <Clock className="w-3 h-3 text-slate-400" />
+                  <span>Recente</span>
+                </>
+              )}
+            </button>
+            {onAddBatchToTimeline && externalMediaList.some(m => m.type !== 'audio') && (() => {
+              const visualList = externalMediaList.filter(m => m.type !== 'audio');
+              const selectedVisuals = visualList.filter(m => selectedMediaIds.includes(m.id));
+              const hasSel = selectedVisuals.length > 0;
+              return (
+                <>
+                  {hasSel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMediaIds([]);
+                        setLastSelectedMediaId(null);
+                      }}
+                      className="px-1.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10px] font-semibold cursor-pointer transition"
+                      title="Limpar seleção"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAddBatchToTimeline(hasSel ? selectedVisuals : visualList);
+                      if (hasSel) {
+                        setSelectedMediaIds([]);
+                        setLastSelectedMediaId(null);
+                      }
+                    }}
+                    className={`px-2 py-1 rounded-md text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer transition shadow ${
+                      hasSel ? 'bg-cyan-600 hover:bg-cyan-500' : 'bg-indigo-600 hover:bg-indigo-500'
+                    }`}
+                    title={hasSel
+                      ? `Inserir apenas as ${selectedVisuals.length} mídias selecionadas na ordem atual`
+                      : 'Inserir todos os vídeos/fotos na ordem atual a partir da agulha'}
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{hasSel ? `Inserir (${selectedVisuals.length})` : 'Inserir Todos'}</span>
+                  </button>
+                </>
+              );
+            })()}
+          </div>
         </div>
 
         {externalMediaList.length === 0 ? (
@@ -781,9 +1088,47 @@ export default function MediaPanel({
                 const progressPct = localProgressMap[item.id] || 0;
 
                 if (item.type === 'audio') {
-                  const externalMediaList = mediaList.filter(
+                  const rawExternalMediaList = mediaList.filter(
     (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
   );
+
+  const externalMediaList = [...rawExternalMediaList].sort((a, b) => {
+    if (sortMode === 'recent') return 0;
+    const nameA = (a.name || a.filename || '').toLowerCase();
+    const nameB = (b.name || b.filename || '').toLowerCase();
+    const cmp = nameA.localeCompare(nameB, 'pt-BR', { numeric: true, sensitivity: 'base' });
+    return sortMode === 'za' ? -cmp : cmp;
+  });
+
+  const projectMediaKeys = new Set(
+    externalMediaList.flatMap(m => [m.url, m.path, m.filename].filter(Boolean))
+  );
+  const otherProjectsMedia = allLibraryMedia.filter((m) => {
+    if (!m || String(m.url || '').startsWith('/elements/') || /(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')) {
+      return false;
+    }
+    const keys = [m.url, m.path, m.filename].filter(Boolean);
+    if (keys.some(k => projectMediaKeys.has(k))) return false;
+    if (sharedQuery.trim()) {
+      return (m.name || m.filename || '').toLowerCase().includes(sharedQuery.trim().toLowerCase());
+    }
+    return true;
+  });
+
+  const handleImportFromOtherProject = (item, alsoAddToTimeline = false) => {
+    const exists = mediaList.some(m => m.url === item.url || (item.path && m.path === item.path));
+    const cloned = exists ? item : { ...item, id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` };
+    if (!exists) {
+      setMediaList(prev => [cloned, ...prev]);
+    }
+    if (alsoAddToTimeline) {
+      if (cloned.type === 'audio') {
+        onSetAudioTrack(cloned);
+      } else {
+        onAddClipToTimeline(cloned);
+      }
+    }
+  };
 
   return (
                     <div
@@ -841,14 +1186,44 @@ export default function MediaPanel({
                   );
                 }
 
-                const externalMediaList = mediaList.filter(
-    (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')
-  );
+                const visualList = externalMediaList.filter(m => m.type !== 'audio');
+                const isCardSelected = selectedMediaIds.includes(item.id);
+                const handleCardClick = (e) => {
+                  if (e.target.closest('button')) return;
+                  if (e.shiftKey && lastSelectedMediaId) {
+                    const idxA = visualList.findIndex(m => m.id === lastSelectedMediaId);
+                    const idxB = visualList.findIndex(m => m.id === item.id);
+                    if (idxA !== -1 && idxB !== -1) {
+                      const [from, to] = idxA <= idxB ? [idxA, idxB] : [idxB, idxA];
+                      const rangeIds = visualList.slice(from, to + 1).map(m => m.id);
+                      setSelectedMediaIds(prev => Array.from(new Set([...prev, ...rangeIds])));
+                      setLastSelectedMediaId(item.id);
+                      return;
+                    }
+                  }
+                  if (e.ctrlKey || e.metaKey) {
+                    setSelectedMediaIds(prev =>
+                      prev.includes(item.id) ? prev.filter(id => id !== item.id) : [...prev, item.id]
+                    );
+                    setLastSelectedMediaId(item.id);
+                    return;
+                  }
+                  setSelectedMediaIds(prev =>
+                    prev.length === 1 && prev[0] === item.id ? [] : [item.id]
+                  );
+                  setLastSelectedMediaId(item.id);
+                };
 
-  return (
+                return (
                   <div
                     key={item.id || item.filename}
-                    className="group relative bg-slate-900/90 border border-slate-800 hover:border-indigo-500/60 rounded-xl overflow-hidden flex flex-col transition"
+                    onClick={handleCardClick}
+                    title="Clique ou use Ctrl / Shift + Clique para selecionar várias mídias"
+                    className={`group relative bg-slate-900/90 rounded-xl overflow-hidden flex flex-col transition cursor-pointer ${
+                      isCardSelected
+                        ? 'border-2 border-cyan-400 ring-2 ring-cyan-400/40 shadow-lg shadow-cyan-500/20'
+                        : 'border border-slate-800 hover:border-indigo-500/60'
+                    }`}
                   >
                     <div className="relative aspect-video bg-slate-950 overflow-hidden">
                       {item.type === 'video' ? (

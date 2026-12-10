@@ -48,6 +48,7 @@ export default function App() {
 
   // Media Library (Multi-Video / Multi-Audio / Images)
   const [mediaList, setMediaList] = useState([]);
+  const [allLibraryMedia, setAllLibraryMedia] = useState([]);
 
   // Dynamic Tracks (Layers): Faixa 1 (bottom), Faixa 2 (above), etc.
   const [tracks, setTracks] = useState([
@@ -433,7 +434,42 @@ export default function App() {
     setDuration(Number(data.duration) || 0);
     setCurrentTime(0);
     const isExternalMedia = (m) => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '');
-    setMediaList(Array.isArray(data.mediaList) ? data.mediaList.filter(isExternalMedia) : []);
+    let restoredMedia = Array.isArray(data.mediaList) ? data.mediaList.filter(isExternalMedia) : [];
+    // Backward compatibility: if an older saved project had no mediaList, derive from its clips/audioClips
+    if (restoredMedia.length === 0) {
+      const seen = new Set();
+      const derived = [];
+      (Array.isArray(data.clips) ? data.clips : []).forEach((c) => {
+        const key = c.videoUrl || c.videoPath;
+        if (!key || seen.has(key)) return;
+        const fake = { url: c.videoUrl, path: c.videoPath, name: c.videoName || 'Mídia', filename: c.videoName || '' };
+        if (!isExternalMedia(fake) || c.layerRole === 'element' || c.shapeConfig) return;
+        seen.add(key);
+        derived.push({
+          id: `media_rest_${derived.length}_${Date.now()}`,
+          name: c.videoName || 'Mídia',
+          path: c.videoPath,
+          url: c.videoUrl,
+          type: c.clipType === 'image' ? 'image' : 'video',
+          duration: Math.max(0, (c.end || 0) - (c.start || 0))
+        });
+      });
+      (Array.isArray(data.audioClips) ? data.audioClips : []).forEach((ac) => {
+        const key = ac.url || ac.path;
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        derived.push({
+          id: `media_rest_a_${derived.length}_${Date.now()}`,
+          name: ac.name || 'Áudio',
+          path: ac.path,
+          url: ac.url,
+          type: 'audio',
+          duration: ac.duration || Math.max(0, (ac.end || 0) - (ac.start || 0))
+        });
+      });
+      restoredMedia = derived;
+    }
+    setMediaList(restoredMedia);
     setTracks(
       Array.isArray(data.tracks) && data.tracks.length > 0
         ? data.tracks
@@ -855,7 +891,7 @@ export default function App() {
       .then(res => res.json())
       .then(data => {
         if (data.success && data.media) {
-          setMediaList(data.media.filter(m => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')));
+          setAllLibraryMedia(data.media.filter(m => m && !String(m.url || '').startsWith('/elements/') && !/(?:^|_)(Wallpaper_|Emoji_|Objeto_)/i.test(m.filename || m.name || '')));
         }
       })
       .catch(err => console.error('Erro ao listar mídias:', err));
@@ -1132,7 +1168,85 @@ export default function App() {
         return [...cleaned, newClip];
       });
       setSelectedClipId(newClip.id);
-      setCurrentTime(insertAt);
+      setSelectedClipIds([newClip.id]);
+      setCurrentTime(insertAt + clipDur);
+    }
+  };
+
+  const handleAddBatchToTimeline = (mediaItems = []) => {
+    const visuals = mediaItems.filter(m => m && m.type !== 'audio');
+    if (visuals.length === 0) return;
+
+    const isProjectEmpty = !videoUrl || clips.length === 0 || (clips.length === 1 && clips[0].end === 0);
+    const activeSelectedClip = clips.find(c => c.id === selectedClipId);
+    const targetTrackId = activeSelectedClip ? (activeSelectedClip.trackId || 'track_1') : 'track_1';
+    const startAt = isProjectEmpty ? 0 : Math.max(0, Number(currentTime) || 0);
+
+    let cursor = startAt;
+    const batchClips = visuals.map((mediaItem, idx) => {
+      const isImage = mediaItem.type === 'image';
+      const clipDur = isImage ? 5 : Math.max(0.5, Number(mediaItem.duration) || 5);
+      const itemStart = cursor;
+      cursor += clipDur;
+      return {
+        id: `clip_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+        trackId: targetTrackId,
+        clipType: isImage ? 'image' : 'video',
+        start: 0,
+        end: clipDur,
+        timelineStart: itemStart,
+        videoUrl: mediaItem.url,
+        videoPath: mediaItem.path,
+        videoName: mediaItem.name,
+        transitionToNext: 'none',
+        speed: 1.0,
+        scale: 100,
+        posX: 0,
+        posY: 0,
+        fadeIn: 0,
+        fadeOut: 0,
+        volume: 1.0,
+        muted: isImage
+      };
+    });
+
+    const totalBatchDur = cursor - startAt;
+    setSelectedAudioClipId(null);
+    setSelectedSubtitleId(null);
+
+    if (isProjectEmpty) {
+      const first = visuals[0];
+      const firstDur = batchClips[0].end;
+      setVideoFile({ name: first.name });
+      setVideoUrl(first.url);
+      setVideoPath(first.path);
+      setVideoInfo({
+        duration: firstDur,
+        width: first.width || 0,
+        height: first.height || 0
+      });
+      setDuration(totalBatchDur);
+      setClips(batchClips);
+      setSelectedClipId(batchClips[0].id);
+      setSelectedClipIds([batchClips[0].id]);
+      setCurrentTime(0);
+
+      if (first.width > 0 && first.height > 0) {
+        applyFirstMediaAspect(first.width, first.height);
+      }
+    } else {
+      setClips(prev => {
+        const cleaned = prev.filter(c => c.end > 0).map(c => {
+          if ((c.trackId || 'track_1') === targetTrackId && (c.timelineStart || 0) >= startAt - 0.05) {
+            return { ...c, timelineStart: (c.timelineStart || 0) + totalBatchDur };
+          }
+          return c;
+        });
+        return [...cleaned, ...batchClips];
+      });
+      setSelectedClipId(batchClips[0].id);
+      setSelectedClipIds([batchClips[0].id]);
+      setCurrentTime(startAt + totalBatchDur);
     }
   };
 
@@ -1689,7 +1803,10 @@ export default function App() {
               <MediaPanel
                 mediaList={mediaList}
                 setMediaList={setMediaList}
+                allLibraryMedia={allLibraryMedia}
+                setAllLibraryMedia={setAllLibraryMedia}
                 onAddClipToTimeline={handleAddClipToTimeline}
+                onAddBatchToTimeline={handleAddBatchToTimeline}
                 onSetAudioTrack={handleSetAudioTrack}
                 onSetLogoOverlay={handleSetLogoOverlay}
                 onSetBackgroundLayer={handleSetBackgroundLayer}
