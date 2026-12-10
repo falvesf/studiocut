@@ -3,6 +3,7 @@ import { Volume2, VolumeX, Music, Upload, Trash2, Repeat, Scissors, Sparkles, Re
 import { useDialog } from './DialogProvider.jsx';
 import KeyframeControl from './KeyframeControl.jsx';
 import { evaluateKeyframes, upsertKeyframe, removeKeyframeNear } from '../utils/keyframeHelper.js';
+import { formatHMS } from '../utils/timeFormat.js';
 
 export default function AudioPanel({
   muteOriginal,
@@ -574,8 +575,8 @@ export default function AudioPanel({
               <div className="truncate pr-2">
                 <span className="font-semibold text-slate-200 block truncate">{selectedAudioClip.name}</span>
                 <span className="text-[10px] text-emerald-400 font-mono">
-                  {(((selectedAudioClip.end || selectedAudioClip.duration || 0) - (selectedAudioClip.start || 0)) / (selectedAudioClip.speed || 1)).toFixed(1)}s
-                  {' • '}Início {(selectedAudioClip.timelineStart || 0).toFixed(1)}s
+                  {formatHMS(((selectedAudioClip.end || selectedAudioClip.duration || 0) - (selectedAudioClip.start || 0)) / (selectedAudioClip.speed || 1))}
+                  {' • '}Início {formatHMS(selectedAudioClip.timelineStart || 0)}
                 </span>
               </div>
               <button
@@ -698,7 +699,7 @@ export default function AudioPanel({
               <div className="truncate pr-2">
                 <span className="font-semibold text-slate-200 block truncate">{audioTrack.name}</span>
                 <span className="text-[10px] text-emerald-400 font-mono">
-                  {audioTrack.duration ? `${audioTrack.duration.toFixed(1)}s` : 'Áudio carregado'}
+                  {audioTrack.duration ? formatHMS(audioTrack.duration) : 'Áudio carregado'}
                 </span>
               </div>
             </div>

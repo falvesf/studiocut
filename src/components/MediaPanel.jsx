@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { FolderPlus, Film, Music, Image as ImageIcon, Plus, Trash2, Layers, ShieldCheck, Check, Cpu, Loader2, Globe, Search, Download, Key, Play, Pause } from 'lucide-react';
 import { uploadMediaWithProgress } from '../utils/uploadHelper.js';
 import { useDialog } from './DialogProvider.jsx';
+import { formatHMS } from '../utils/timeFormat.js';
 
 export default function MediaPanel({
   mediaList = [],
@@ -548,7 +549,7 @@ export default function MediaPanel({
                               </span>
                             </div>
                             <p className="text-[9px] text-slate-400 truncate">
-                              {item.author} {item.duration > 0 ? `• ${item.duration}s` : ''}
+                              {item.author} {item.duration > 0 ? `• ${formatHMS(item.duration)}` : ''}
                             </p>
                             {previewError === item.id && (
                               <p className="text-[9px] text-rose-400 truncate">
@@ -638,7 +639,7 @@ export default function MediaPanel({
 
                       {/* Top-left badge */}
                       <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/80 text-[8px] font-bold uppercase text-slate-200 backdrop-blur-sm">
-                        {stockType === 'video' && item.duration > 0 ? `${item.duration}s` : (item.source || 'Online')}
+                        {stockType === 'video' && item.duration > 0 ? formatHMS(item.duration) : (item.source || 'Online')}
                       </div>
 
                       {/* Coupled overlay action buttons */}
@@ -804,7 +805,7 @@ export default function MediaPanel({
                               {item.name}
                             </p>
                             <p className="text-[9px] text-slate-500 font-mono">
-                              {item.duration > 0 ? `${item.duration.toFixed(1)}s` : 'Áudio'}
+                              {item.duration > 0 ? formatHMS(item.duration) : 'Áudio'}
                               {isAudioActive ? ' • Ativo' : ''}
                             </p>
                           </div>
@@ -886,7 +887,7 @@ export default function MediaPanel({
                       </button>
 
                       <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/80 text-slate-200 font-mono text-[9px] border border-slate-800/80">
-                        {item.type === 'video' ? `${(item.duration || 0).toFixed(1)}s` : 'IMG'}
+                        {item.type === 'video' ? formatHMS(item.duration || 0) : 'IMG'}
                       </span>
 
                       <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 z-10">

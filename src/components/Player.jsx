@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { evaluateKeyframes } from '../utils/keyframeHelper.js';
 import { computeClipAnimationFrame } from '../utils/animationsCatalog.js';
+import { formatTimecode } from '../utils/timeFormat.js';
 
 function isImageClip(clip) {
   if (!clip) return false;
@@ -756,13 +757,7 @@ export default function Player({
       setCurrentTime(newT);
     };
 
-    const formatTime = (secs) => {
-      if (isNaN(secs) || secs < 0) return '00:00.0';
-      const m = Math.floor(secs / 60);
-      const s = Math.floor(secs % 60);
-      const ms = Math.floor((secs % 1) * 10);
-      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${ms}`;
-    };
+    const formatTime = (secs) => formatTimecode(secs, true);
 
     const toggleFullscreen = () => {
       if (!containerRef.current) return;

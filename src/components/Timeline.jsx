@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { getTopTransitions } from '../utils/transitionsCatalog.js';
+import { formatHMS, formatTimecode } from '../utils/timeFormat.js';
 import {
   Scissors,
   Trash2,
@@ -295,13 +296,7 @@ export default function Timeline({
 
   const selectedClip = clipsWithTimeline.find(c => c.id === selectedClipId) || null;
 
-  const formatTime = (secs) => {
-    if (isNaN(secs) || secs < 0) return '00:00.0';
-    const m = Math.floor(secs / 60);
-    const s = Math.floor(secs % 60);
-    const ms = Math.floor((secs % 1) * 10);
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${ms}`;
-  };
+  const formatTime = (secs) => formatTimecode(secs, true);
 
   // Ultra-Smooth Scrubbing Engine
   const updateScrubTime = (clientX) => {
@@ -2874,7 +2869,7 @@ export default function Timeline({
                                 )}
                               </div>
                               <span className="font-mono text-indigo-200 font-semibold truncate ml-1 text-[9px]">
-                                {clip.clipDur.toFixed(1)}s
+                                {formatHMS(clip.clipDur)}
                               </span>
                             </div>
 
@@ -3125,7 +3120,7 @@ export default function Timeline({
                               </span>
                             )}
                             <span className="font-mono text-emerald-300 text-[9px] hidden sm:inline">
-                              {aDur.toFixed(1)}s
+                              {formatHMS(aDur)}
                             </span>
                           </div>
                         </div>
