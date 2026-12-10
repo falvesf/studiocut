@@ -1105,7 +1105,22 @@ export default function App() {
 
     const isImage = mediaItem.type === 'image';
     const clipDur = isImage ? 5 : Math.max(0.5, Number(mediaItem.duration) || 5);
-    const insertAt = isProjectEmpty ? 0 : Math.max(0, Number(currentTime) || 0);
+    let insertAt = isProjectEmpty ? 0 : Math.max(0, Number(currentTime) || 0);
+
+    // Snap insertAt to nearest clip cut boundary if playhead is inside a clip on targetTrackId
+    if (!isProjectEmpty) {
+      const trackClips = clips.filter(c => (c.trackId || 'track_1') === targetTrackId && c.end > 0);
+      const hit = trackClips.find(c => {
+        const cs = c.timelineStart || 0;
+        const ce = cs + ((c.end - c.start) / (c.speed || 1.0));
+        return insertAt > cs + 0.02 && insertAt < ce - 0.02;
+      });
+      if (hit) {
+        const cs = hit.timelineStart || 0;
+        const ce = cs + ((hit.end - hit.start) / (hit.speed || 1.0));
+        insertAt = (insertAt - cs) <= (ce - insertAt) ? cs : ce;
+      }
+    }
 
     const newClip = {
       id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -1180,7 +1195,22 @@ export default function App() {
     const isProjectEmpty = !videoUrl || clips.length === 0 || (clips.length === 1 && clips[0].end === 0);
     const activeSelectedClip = clips.find(c => c.id === selectedClipId);
     const targetTrackId = activeSelectedClip ? (activeSelectedClip.trackId || 'track_1') : 'track_1';
-    const startAt = isProjectEmpty ? 0 : Math.max(0, Number(currentTime) || 0);
+    let startAt = isProjectEmpty ? 0 : Math.max(0, Number(currentTime) || 0);
+
+    // Snap startAt to nearest clip cut boundary if playhead is inside a clip on targetTrackId
+    if (!isProjectEmpty) {
+      const trackClips = clips.filter(c => (c.trackId || 'track_1') === targetTrackId && c.end > 0);
+      const hit = trackClips.find(c => {
+        const cs = c.timelineStart || 0;
+        const ce = cs + ((c.end - c.start) / (c.speed || 1.0));
+        return startAt > cs + 0.02 && startAt < ce - 0.02;
+      });
+      if (hit) {
+        const cs = hit.timelineStart || 0;
+        const ce = cs + ((hit.end - hit.start) / (hit.speed || 1.0));
+        startAt = (startAt - cs) <= (ce - startAt) ? cs : ce;
+      }
+    }
 
     let cursor = startAt;
     const batchClips = visuals.map((mediaItem, idx) => {
