@@ -1,6 +1,10 @@
 import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 function findBinaryPath(exeName, fallbackCmd) {
   const localAppData = process.env.LOCALAPPDATA || '';
@@ -407,7 +411,8 @@ export function transcribeWhisper(filePath, modelPath, language = 'auto', option
 export function getVocalAiPaths() {
   const roots = [
     process.resourcesPath || null,
-    path.resolve(__dirname, '..')
+    path.resolve(__dirname, '..'),
+    process.cwd()
   ].filter(Boolean);
 
   for (const r of roots) {
