@@ -694,6 +694,18 @@ app.post('/api/render', async (req, res) => {
 // ============================================================
 // FREE ONLINE STOCK MEDIA SEARCH & IMPORT (Openverse, Wikimedia, optional Pixabay)
 // ============================================================
+async function safeFetchJson(url, options = {}) {
+  const resp = await fetch(url, options);
+  const text = await resp.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = null;
+  }
+  return { ok: resp.ok && data !== null, status: resp.status, data };
+}
+
 app.get('/api/stock/search', async (req, res) => {
   const type = String(req.query.type || 'audio');
   const q = String(req.query.q || 'music').trim() || 'nature';
@@ -710,9 +722,8 @@ app.get('/api/stock/search', async (req, res) => {
       const endpoint = type === 'video'
         ? `https://pixabay.com/api/videos/?key=${encodeURIComponent(pixabayKey)}&q=${encodeURIComponent(q)}&per_page=15`
         : `https://pixabay.com/api/?key=${encodeURIComponent(pixabayKey)}&q=${encodeURIComponent(q)}&per_page=15&image_type=photo`;
-      const resp = await fetch(endpoint);
-      const json = await resp.json();
-      if (!resp.ok) {
+      const { ok, data: json } = await safeFetchJson(endpoint);
+      if (!ok) {
         if (sourceFilter === 'pixabay') {
           return res.status(400).json({ error: json?.message || 'Chave Pixabay inválida ou limite atingido.' });
         }
@@ -751,10 +762,13 @@ app.get('/api/stock/search', async (req, res) => {
     }
 
     if (type === 'audio') {
-      const resp = await fetch(`https://api.openverse.org/v1/audio/?q=${encodeURIComponent(q)}&page_size=20`, {
-        headers: { 'User-Agent': 'StudioCut/1.0' }
-      });
-      const json = await resp.json();
+      const { ok, status, data: json } = await safeFetchJson(
+        `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(q)}&page_size=20`,
+        { headers: { 'User-Agent': 'StudioCut/1.0 (https://studiocut.local)' } }
+      );
+      if (!ok) {
+        return res.status(502).json({ error: `Openverse Áudio indisponível no momento (HTTP ${status}). Tente novamente em instantes.` });
+      }
       const items = (json.results || []).map((r) => ({
         id: `ov_a_${r.id}`,
         title: r.title || 'Áudio sem título',
@@ -768,11 +782,14 @@ app.get('/api/stock/search', async (req, res) => {
     }
 
     if (type === 'image') {
-      const resp = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=15`, {
-        headers: { 'User-Agent': 'StudioCut/1.0' }
-      });
-      const json = await resp.json();
-      const ovItems = (json.results || []).map((r) => ({
+      const { ok, status, data: json } = await safeFetchJson(
+        `https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=15`,
+        { headers: { 'User-Agent': 'StudioCut/1.0 (https://studiocut.local)' } }
+      );
+      if (!ok && pixabayItems.length === 0) {
+        return res.status(502).json({ error: `Openverse Imagens indisponível no momento (HTTP ${status}). Tente novamente em instantes.` });
+      }
+      const ovItems = ok ? (json.results || []).map((r) => ({
         id: `ov_i_${r.id}`,
         title: r.title || 'Imagem sem título',
         author: r.creator || 'Openverse',
@@ -781,17 +798,19 @@ app.get('/api/stock/search', async (req, res) => {
         width: r.width || 0,
         height: r.height || 0,
         source: r.source || 'Openverse'
-      })).filter((it) => Boolean(it.url));
+      })).filter((it) => Boolean(it.url)) : [];
       return res.json({ success: true, items: [...pixabayItems, ...ovItems], source: 'Mixed' });
     }
 
     // Video search via Wikimedia Commons (preferring browser-playable mp4/webm)
     const wmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q + ' filetype:video')}&gsrlimit=15&prop=videoinfo&viprop=url|mime|size|duration|thumburl&iiurlwidth=320&format=json&origin=*`;
-    const resp = await fetch(wmUrl, {
-      headers: { 'User-Agent': 'StudioCut/1.0 (local video editor)' }
+    const { ok: wmOk, status: wmStatus, data: json } = await safeFetchJson(wmUrl, {
+      headers: { 'User-Agent': 'StudioCut/1.0 (https://github.com/studiocut; contact@studiocut.local)' }
     });
-    const json = await resp.json();
-    const pages = Object.values(json?.query?.pages || {});
+    if (!wmOk && pixabayItems.length === 0) {
+      return res.status(502).json({ error: `Wikimedia Vídeos indisponível no momento (HTTP ${wmStatus}). Tente outro termo ou configure uma chave gratuita do Pixabay.` });
+    }
+    const pages = wmOk ? Object.values(json?.query?.pages || {}) : [];
     const wmItems = pages.map((p) => {
       const vi = p.videoinfo?.[0];
       if (!vi || !vi.url) return null;
