@@ -410,9 +410,14 @@ export default function MediaPanel({
                     {item.type === 'audio' ? (
                       <Music className="w-6 h-6 text-emerald-400" />
                     ) : item.type === 'video' ? (
-                      <video src={item.url} className="w-full h-full object-cover opacity-85" muted preload="metadata" />
+                      <img
+                        src={`/api/thumb?url=${encodeURIComponent(item.url)}`}
+                        alt={item.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover opacity-85"
+                      />
                     ) : (
-                      <img src={item.url} alt={item.name} className="w-full h-full object-cover" />
+                      <img src={item.url} alt={item.name} loading="lazy" className="w-full h-full object-cover" />
                     )}
                     <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-slate-200 font-mono text-[8px]">
                       {item.type === 'audio' || item.type === 'video' ? formatHMS(item.duration || 0) : 'IMG'}
@@ -1227,26 +1232,36 @@ export default function MediaPanel({
                   >
                     <div className="relative aspect-video bg-slate-950 overflow-hidden">
                       {item.type === 'video' ? (
-                        <video
-                          ref={(el) => {
-                            if (el) localVideoRefs.current[item.id] = el;
-                            else delete localVideoRefs.current[item.id];
-                          }}
-                          src={`${encodeURI(item.url)}#t=0.5`}
-                          preload="metadata"
-                          playsInline
-                          onTimeUpdate={(e) => {
-                            const v = e.currentTarget;
-                            const pct = v.duration > 0 ? (v.currentTime / v.duration) * 100 : 0;
-                            setLocalProgressMap(prev => ({ ...prev, [item.id]: pct }));
-                          }}
-                          onEnded={() => setLocalPlayingId(null)}
-                          className="w-full h-full object-cover"
-                        />
+                        isPlayingThis ? (
+                          <video
+                            ref={(el) => {
+                              if (el) localVideoRefs.current[item.id] = el;
+                              else delete localVideoRefs.current[item.id];
+                            }}
+                            src={encodeURI(item.url)}
+                            autoPlay
+                            playsInline
+                            onTimeUpdate={(e) => {
+                              const v = e.currentTarget;
+                              const pct = v.duration > 0 ? (v.currentTime / v.duration) * 100 : 0;
+                              setLocalProgressMap(prev => ({ ...prev, [item.id]: pct }));
+                            }}
+                            onEnded={() => setLocalPlayingId(null)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <img
+                            src={`/api/thumb?url=${encodeURIComponent(item.url)}`}
+                            alt={item.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        )
                       ) : (
                         <img
                           src={encodeURI(item.url)}
                           alt={item.name}
+                          loading="lazy"
                           className="w-full h-full object-cover"
                           onError={(e) => { e.currentTarget.style.display = 'none'; }}
                         />

@@ -5,7 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import crypto from 'crypto';
-import { exec } from 'child_process';
+import { exec, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import {
   probeMedia,
@@ -19,7 +19,8 @@ import {
   detectHardwareCapabilities,
   enhanceMediaWithAI,
   getRealEsrganPath,
-  removeVocalsFromMedia
+  removeVocalsFromMedia,
+  getFFmpegPath
 } from './ffmpegHelper.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,6 +44,8 @@ const ELEMENTS_DIR = path.join(USER_DATA_DIR, 'elements');
 const OUTPUT_DIR = path.join(USER_DATA_DIR, 'output');
 const MODELS_DIR = path.join(USER_DATA_DIR, 'models');
 const PROJECTS_DIR = path.join(USER_DATA_DIR, 'projects');
+const THUMBS_DIR = path.join(USER_DATA_DIR, 'thumbs');
+const PROBE_CACHE_FILE = path.join(USER_DATA_DIR, 'probe_cache.json');
 
 const RESOURCES_WHISPER_MODEL = process.resourcesPath
   ? path.join(process.resourcesPath, 'models', 'ggml-base.bin')
@@ -55,9 +58,19 @@ const WHISPER_MODEL = fs.existsSync(APPDATA_WHISPER_MODEL)
     ? RESOURCES_WHISPER_MODEL
     : (fs.existsSync(LEGACY_WHISPER_MODEL) ? LEGACY_WHISPER_MODEL : APPDATA_WHISPER_MODEL));
 
-[USER_DATA_DIR, UPLOADS_DIR, ELEMENTS_DIR, OUTPUT_DIR, MODELS_DIR, PROJECTS_DIR].forEach(dir => {
+[USER_DATA_DIR, UPLOADS_DIR, ELEMENTS_DIR, OUTPUT_DIR, MODELS_DIR, PROJECTS_DIR, THUMBS_DIR].forEach(dir => {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 });
+
+let probeCache = {};
+try {
+  if (fs.existsSync(PROBE_CACHE_FILE)) {
+    probeCache = JSON.parse(fs.readFileSync(PROBE_CACHE_FILE, 'utf-8')) || {};
+  }
+} catch {
+  probeCache = {};
+}
+const pendingThumbs = new Map();
 console.log(`[StudioCut] Diretório de dados do usuário: ${USER_DATA_DIR}`);
 
 const app = express();
@@ -177,6 +190,7 @@ app.get('/api/media', async (req, res) => {
   try {
     const files = fs.readdirSync(UPLOADS_DIR);
     const mediaList = [];
+    let cacheDirty = false;
 
     for (const f of files) {
       const fullPath = path.join(UPLOADS_DIR, f);
@@ -193,10 +207,18 @@ app.get('/api/media', async (req, res) => {
           continue;
         }
 
-        let info = { duration: 0, width: 0, height: 0, hasVideo: false, hasAudio: false };
-        try {
-          info = await probeMedia(fullPath);
-        } catch (e) {}
+        let info = null;
+        const cached = probeCache[f];
+        if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs && cached.info) {
+          info = cached.info;
+        } else {
+          info = { duration: 0, width: 0, height: 0, hasVideo: false, hasAudio: false };
+          try {
+            info = await probeMedia(fullPath);
+          } catch (e) {}
+          probeCache[f] = { size: stat.size, mtimeMs: stat.mtimeMs, info };
+          cacheDirty = true;
+        }
 
         // Determine accurate media type from probe
         let type = 'video';
@@ -234,10 +256,64 @@ app.get('/api/media', async (req, res) => {
       } catch (err) {}
     }
 
+    if (cacheDirty) {
+      try {
+        fs.writeFileSync(PROBE_CACHE_FILE, JSON.stringify(probeCache));
+      } catch {}
+    }
+
     mediaList.sort((a, b) => b.mtime - a.mtime);
     res.json({ success: true, media: mediaList });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Cached lightweight JPEG thumbnail for video cards (avoids spawning dozens of video decoders in UI)
+app.get('/api/thumb', async (req, res) => {
+  const urlParam = String(req.query.url || '').trim();
+  const resolved = resolveInputMediaPath(urlParam);
+  if (!resolved) return res.status(404).end();
+
+  try {
+    const stat = fs.statSync(resolved);
+    const key = crypto.createHash('md5').update(`${resolved}:${stat.size}:${stat.mtimeMs}`).digest('hex') + '.jpg';
+    const thumbPath = path.join(THUMBS_DIR, key);
+
+    if (fs.existsSync(thumbPath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000');
+      return res.sendFile(thumbPath);
+    }
+
+    if (!pendingThumbs.has(key)) {
+      const job = new Promise((resolve) => {
+        const ff = spawn(getFFmpegPath(), [
+          '-y', '-ss', '0.5', '-i', resolved,
+          '-frames:v', '1', '-vf', 'scale=280:-2', '-q:v', '6',
+          thumbPath
+        ]);
+        ff.on('close', (code) => {
+          if (code === 0 && fs.existsSync(thumbPath)) return resolve(true);
+          // Fallback to frame 0 for very short videos
+          const ff0 = spawn(getFFmpegPath(), [
+            '-y', '-i', resolved,
+            '-frames:v', '1', '-vf', 'scale=280:-2', '-q:v', '6',
+            thumbPath
+          ]);
+          ff0.on('close', () => resolve(fs.existsSync(thumbPath)));
+        });
+      }).finally(() => pendingThumbs.delete(key));
+      pendingThumbs.set(key, job);
+    }
+
+    const ok = await pendingThumbs.get(key);
+    if (ok && fs.existsSync(thumbPath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000');
+      return res.sendFile(thumbPath);
+    }
+    res.status(404).end();
+  } catch {
+    res.status(500).end();
   }
 });
 

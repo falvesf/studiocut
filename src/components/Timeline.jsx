@@ -972,6 +972,17 @@ export default function Timeline({
     const snapThresholdSec = 10 / Math.max(1, pxPerSec);
     const snapTargets = getSnapPoints(clip.id);
     const speed = clip.speed || 1.0;
+    const trackId = clip.trackId || 'track_1';
+    const magnetic = isTrackMagnetic(trackId);
+    const origTimelineEnd = origTimelineStart + (origEnd - origStart) / speed;
+    const origSubsequentMap = new Map();
+    if (magnetic && edge === 'right') {
+      clips.forEach(c => {
+        if (c.id !== clip.id && (c.trackId || 'track_1') === trackId && (c.timelineStart || 0) >= origTimelineEnd - 0.05) {
+          origSubsequentMap.set(c.id, c.timelineStart || 0);
+        }
+      });
+    }
 
     isDraggingTrim.current = { clipId: clip.id, edge };
 
@@ -1002,7 +1013,6 @@ export default function Timeline({
           };
         }));
       } else {
-        const origTimelineEnd = origTimelineStart + (origEnd - origStart) / speed;
         let targetTimelineEnd = Math.max(origTimelineStart + 0.2, origTimelineEnd + deltaTimelineSec);
         let snapped = null;
         for (const t of snapTargets) {
@@ -1014,7 +1024,18 @@ export default function Timeline({
         }
         setSnapGuideTime(snapped);
         const newEnd = Math.max(origStart + 0.2, origStart + (targetTimelineEnd - origTimelineStart) * speed);
-        setClips(prev => prev.map(c => c.id === clip.id ? { ...c, end: newEnd } : c));
+        const newTimelineEnd = origTimelineStart + (newEnd - origStart) / speed;
+        const deltaEnd = newTimelineEnd - origTimelineEnd;
+        setClips(prev => prev.map(c => {
+          if (c.id === clip.id) return { ...c, end: newEnd };
+          if (magnetic && origSubsequentMap.has(c.id)) {
+            return {
+              ...c,
+              timelineStart: Math.max(0, Number((origSubsequentMap.get(c.id) + deltaEnd).toFixed(3)))
+            };
+          }
+          return c;
+        }));
       }
     };
 
