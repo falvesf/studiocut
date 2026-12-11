@@ -44,7 +44,8 @@ export class GoogleDriveManager {
     for (const filePath of candidates) {
       if (!fs.existsSync(filePath)) continue;
       try {
-        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+        const raw = fs.readFileSync(filePath, 'utf-8').replace(/^\uFEFF/, '');
+        const parsed = JSON.parse(raw);
         const installed = parsed.installed || parsed.web || parsed;
         const clientId = (installed.client_id || parsed.clientId || '').trim();
         const clientSecret = (installed.client_secret || parsed.clientSecret || '').trim();
@@ -133,15 +134,14 @@ export class GoogleDriveManager {
     if (!clientId || !clientSecret) {
       throw new Error('Credenciais Google OAuth não configuradas. Clique em "Configurar OAuth" para informar seu Client ID e Client Secret.');
     }
-    const state = crypto.randomBytes(16).toString('hex');
-    this.pendingStates.set(state, { createdAt: Date.now() });
-
-    // Clean old states (> 15 min)
-    for (const [k, v] of this.pendingStates.entries()) {
-      if (Date.now() - v.createdAt > 15 * 60 * 1000) {
-        this.pendingStates.delete(k);
-      }
-    }
+    const ts = Date.now().toString(36);
+    const nonce = crypto.randomBytes(12).toString('hex');
+    const sig = crypto
+      .createHmac('sha256', clientSecret)
+      .update(`${ts}.${nonce}`)
+      .digest('hex')
+      .slice(0, 24);
+    const state = `${ts}.${nonce}.${sig}`;
 
     const params = new URLSearchParams({
       client_id: clientId,
@@ -156,16 +156,31 @@ export class GoogleDriveManager {
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   }
 
+  verifyState(state, clientSecret) {
+    if (!state || typeof state !== 'string') return false;
+    const parts = state.split('.');
+    if (parts.length !== 3) return false;
+    const [ts, nonce, sig] = parts;
+    const createdAt = parseInt(ts, 36);
+    if (!Number.isFinite(createdAt) || Date.now() - createdAt > 15 * 60 * 1000) {
+      return false;
+    }
+    const expected = crypto
+      .createHmac('sha256', clientSecret)
+      .update(`${ts}.${nonce}`)
+      .digest('hex')
+      .slice(0, 24);
+    return sig === expected;
+  }
+
   async handleOAuthCallback({ code, state, error }) {
     if (error) {
       throw new Error(`Autorização Google cancelada ou negada: ${error}`);
     }
-    if (!code || !state || !this.pendingStates.has(state)) {
+    const { clientId, clientSecret } = this.getClientCredentials();
+    if (!code || !this.verifyState(state, clientSecret)) {
       throw new Error('Sessão de login expirada ou inválida. Tente novamente.');
     }
-    this.pendingStates.delete(state);
-
-    const { clientId, clientSecret } = this.getClientCredentials();
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
