@@ -117,7 +117,14 @@ async function main() {
   };
 
   const releaseJsonPath = path.join(ROOT_DIR, 'docs', 'release.json');
-  fs.writeFileSync(releaseJsonPath, JSON.stringify(releaseMeta, null, 2), 'utf8');
+  let prevMeta = {};
+  if (fs.existsSync(releaseJsonPath)) {
+    try {
+      prevMeta = JSON.parse(fs.readFileSync(releaseJsonPath, 'utf8'));
+    } catch {}
+  }
+  const mergedMeta = { ...prevMeta, ...releaseMeta };
+  fs.writeFileSync(releaseJsonPath, JSON.stringify(mergedMeta, null, 2), 'utf8');
 
   console.log('\n[PublishDrive] Publicação concluída com sucesso!');
   console.log(`- Link direto (fixo): ${downloadUrl}`);

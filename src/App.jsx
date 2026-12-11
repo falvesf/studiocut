@@ -108,6 +108,45 @@ export default function App() {
 
   // Filters & Subtitles
   const [enhancement, setEnhancement] = useState('none');
+  const [appUpdateInfo, setAppUpdateInfo] = useState(null);
+  const [isUpdatingApp, setIsUpdatingApp] = useState(false);
+  const [updateStatusMsg, setUpdateStatusMsg] = useState('');
+  const [dismissUpdateBanner, setDismissUpdateBanner] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetch('/api/app-update/check')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.updateAvailable) setAppUpdateInfo(data);
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const handleApplyAppUpdate = async () => {
+    setIsUpdatingApp(true);
+    setUpdateStatusMsg('Baixando atualização...');
+    try {
+      const res = await fetch('/api/app-update/apply', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        setUpdateStatusMsg(data.error || 'Falha ao atualizar.');
+        setIsUpdatingApp(false);
+        return;
+      }
+      if (data.restarting) {
+        setUpdateStatusMsg('Aplicando e reiniciando StudioCut...');
+      } else {
+        setUpdateStatusMsg(data.message || 'Atualização validada!');
+        setIsUpdatingApp(false);
+      }
+    } catch (err) {
+      setUpdateStatusMsg('Erro: ' + err.message);
+      setIsUpdatingApp(false);
+    }
+  };
   const [verticalAspect, setVerticalAspect] = useState(false);
   const [transitions, setTransitions] = useState({ fadeIn: 0, fadeOut: 0 });
   const [subtitles, setSubtitles] = useState([]);
@@ -2254,6 +2293,50 @@ export default function App() {
                   : 'Aguarde um instante — o vídeo abrirá no player automaticamente.'}
               </p>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lightweight OTA App Update Banner */}
+      {appUpdateInfo?.updateAvailable && !dismissUpdateBanner && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm bg-slate-900/95 border border-cyan-500/40 rounded-2xl shadow-2xl p-4 backdrop-blur-md space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-cyan-300">Nova atualização disponível!</p>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                {updateStatusMsg ||
+                  `Versão mais recente pronta para baixar (${appUpdateInfo.patchSizeBytes ? (appUpdateInfo.patchSizeBytes / (1024 * 1024)).toFixed(1) + ' MB' : 'atualização leve'}).`}
+              </p>
+            </div>
+            {!isUpdatingApp && (
+              <button
+                type="button"
+                onClick={() => setDismissUpdateBanner(true)}
+                className="text-slate-400 hover:text-white text-xs px-1 cursor-pointer"
+                title="Fechar"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleApplyAppUpdate}
+              disabled={isUpdatingApp}
+              className="flex-1 py-1.5 px-3 rounded-lg bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition"
+            >
+              {isUpdatingApp ? 'Atualizando...' : 'Atualizar Agora'}
+            </button>
+            {!isUpdatingApp && (
+              <button
+                type="button"
+                onClick={() => setDismissUpdateBanner(true)}
+                className="py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer"
+              >
+                Depois
+              </button>
+            )}
           </div>
         </div>
       )}

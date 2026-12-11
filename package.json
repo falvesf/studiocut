@@ -10,6 +10,7 @@
     "electron:start": "npm run build && electron .",
     "dist:win": "npm run build && electron-builder --win",
     "publish:drive": "node scripts/publishToDrive.js",
+    "publish:patch": "node scripts/publishPatch.js",
     "dist:publish": "npm run dist:win && node scripts/publishToDrive.js"
   },
   "keywords": [],
@@ -43,7 +44,8 @@
       "dist/**/*",
       "server/**/*",
       "electron/**/*",
-      "package.json"
+      "package.json",
+      "build_info.json"
     ],
     "extraResources": [
       {

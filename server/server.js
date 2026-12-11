@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import { exec, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { GoogleDriveManager } from './googleDriveSync.js';
@@ -1777,6 +1778,137 @@ app.post('/api/google-auth/import-local', (req, res) => {
     }
     res.json({ ok: true, copiedCount });
   } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================
+// LIGHTWEIGHT APP AUTO-UPDATER (app.asar delta patch)
+// ============================================================
+
+const RELEASE_MANIFEST_URL = 'https://falvesf.github.io/studiocut/release.json';
+
+function readLocalBuildInfo() {
+  const infoPath = path.join(ROOT_DIR, 'build_info.json');
+  if (!fs.existsSync(infoPath)) return { version: '1.0.0', buildId: null };
+  try {
+    return JSON.parse(fs.readFileSync(infoPath, 'utf8'));
+  } catch {
+    return { version: '1.0.0', buildId: null };
+  }
+}
+
+app.get('/api/app-update/check', async (req, res) => {
+  try {
+    const localInfo = readLocalBuildInfo();
+    const targetAsar = process.resourcesPath ? path.join(process.resourcesPath, 'app.asar') : null;
+    const isPackaged = Boolean(targetAsar && fs.existsSync(targetAsar));
+
+    const manifestRes = await fetch(`${RELEASE_MANIFEST_URL}?t=${Date.now()}`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!manifestRes.ok) {
+      return res.json({ updateAvailable: false, isPackaged, localBuildId: localInfo.buildId });
+    }
+    const remote = await manifestRes.json();
+    const remoteBuildId = remote.patchBuildId || null;
+    const hasPatch = Boolean(remoteBuildId && remote.patchUrl && remote.patchSha256);
+
+    let updateAvailable = false;
+    if (hasPatch) {
+      if (!localInfo.buildId) {
+        updateAvailable = isPackaged;
+      } else {
+        updateAvailable = new Date(remoteBuildId).getTime() > new Date(localInfo.buildId).getTime();
+      }
+    }
+
+    res.json({
+      updateAvailable,
+      isPackaged,
+      version: remote.version || localInfo.version || '1.0.0',
+      localBuildId: localInfo.buildId,
+      remoteBuildId,
+      patchSizeBytes: remote.patchSizeBytes || 0,
+      patchUrl: remote.patchUrl || null,
+    });
+  } catch (err) {
+    res.json({ updateAvailable: false, error: err.message });
+  }
+});
+
+app.post('/api/app-update/apply', async (req, res) => {
+  try {
+    const manifestRes = await fetch(`${RELEASE_MANIFEST_URL}?t=${Date.now()}`, {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!manifestRes.ok) {
+      return res.status(502).json({ error: 'Não foi possível consultar o servidor de atualizações.' });
+    }
+    const remote = await manifestRes.json();
+    if (!remote.patchUrl || !remote.patchSha256) {
+      return res.status(404).json({ error: 'Nenhum pacote de atualização leve disponível.' });
+    }
+
+    let dlRes = await fetch(remote.patchUrl, { redirect: 'follow', signal: AbortSignal.timeout(120000) });
+    if (!dlRes.ok) {
+      return res.status(502).json({ error: `Falha ao baixar atualização (${dlRes.status}).` });
+    }
+
+    let contentType = dlRes.headers.get('content-type') || '';
+    let rawBuf = Buffer.from(await dlRes.arrayBuffer());
+
+    // Handle Google Drive confirmation HTML if present
+    if (contentType.includes('text/html') && remote.patchFileId) {
+      const html = rawBuf.toString('utf8');
+      const confirmMatch = html.match(/confirm=([0-9A-Za-z_+-]+)/);
+      const uuidMatch = html.match(/uuid=([0-9A-Za-z_+-]+)/);
+      const retryUrl = `https://drive.usercontent.google.com/download?id=${remote.patchFileId}&export=download&confirm=${confirmMatch?.[1] || 't'}${uuidMatch ? `&uuid=${uuidMatch[1]}` : ''}`;
+      dlRes = await fetch(retryUrl, { redirect: 'follow', signal: AbortSignal.timeout(120000) });
+      if (!dlRes.ok) {
+        return res.status(502).json({ error: `Falha ao baixar atualização do Drive (${dlRes.status}).` });
+      }
+      rawBuf = Buffer.from(await dlRes.arrayBuffer());
+    }
+
+    const asarBuf = zlib.gunzipSync(rawBuf);
+    const actualHash = crypto.createHash('sha256').update(asarBuf).digest('hex');
+    if (actualHash !== remote.patchSha256) {
+      return res.status(400).json({ error: 'Arquivo de atualização corrompido (SHA-256 inválido).' });
+    }
+
+    const updateDir = path.join(DEFAULT_DATA_DIR, 'update');
+    if (!fs.existsSync(updateDir)) fs.mkdirSync(updateDir, { recursive: true });
+    const newAsarPath = path.join(updateDir, 'app.asar.new');
+    fs.writeFileSync(newAsarPath, asarBuf);
+
+    const targetAsar = process.resourcesPath ? path.join(process.resourcesPath, 'app.asar') : null;
+    const isPackaged = Boolean(targetAsar && fs.existsSync(targetAsar));
+
+    if (!isPackaged) {
+      return res.json({
+        ok: true,
+        restarting: false,
+        message: 'Patch validado com sucesso (em modo dev, o app.asar não é substituído).'
+      });
+    }
+
+    const cmdPath = path.join(updateDir, 'apply_update.cmd');
+    const exePath = process.execPath;
+    const cmdContent = `@echo off\r\ntimeout /t 2 /nobreak >nul\r\n:waitloop\r\ncopy /y "${newAsarPath}" "${targetAsar}" >nul 2>&1\r\nif errorlevel 1 (\r\n  timeout /t 1 /nobreak >nul\r\n  goto waitloop\r\n)\r\ndel /f /q "${newAsarPath}" >nul 2>&1\r\nstart "" "${exePath}"\r\n`;
+    fs.writeFileSync(cmdPath, cmdContent, 'utf8');
+
+    const child = spawn('cmd.exe', ['/c', cmdPath], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.unref();
+
+    res.json({ ok: true, restarting: true });
+    setTimeout(() => process.exit(0), 500);
+  } catch (err) {
+    console.error('[AppUpdate] Erro ao aplicar atualização:', err);
     res.status(500).json({ error: err.message });
   }
 });
