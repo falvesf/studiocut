@@ -707,6 +707,8 @@ export function generateAssContent(subtitles, style = {}, playResW = 1920, playR
     const fontFamily = s.fontFamily || 'Montserrat';
     const fontSize = s.fontSize || 24;
     const bold = (s.bold ?? true) ? -1 : 0;
+    const italic = s.italic ? -1 : 0;
+    const underline = s.underline ? -1 : 0;
     const borderStyle = hasBg ? 3 : 1;
     const outline = hasBg ? 8 : (s.outlineWidth ?? 3);
     const shadow = s.shadow ?? 1;
@@ -740,11 +742,29 @@ export function generateAssContent(subtitles, style = {}, playResW = 1920, playR
     const assFontSize = Math.round(fontSize * 2.55 * 10) / 10;
     const assSpacing = Math.max(0.5, Math.round(assFontSize * 0.04 * 10) / 10);
     styleLines.push(
-      `Style: ${styleName},${fontFamily},${assFontSize},${primaryColor},&H000000FF,${outlineColor},${backColor},${bold},0,0,0,100,100,${assSpacing},0,${borderStyle},${outline * 2},${shadow * 2},5,50,50,50,1`
+      `Style: ${styleName},${fontFamily},${assFontSize},${primaryColor},&H000000FF,${outlineColor},${backColor},${bold},${italic},${underline},0,100,100,${assSpacing},0,${borderStyle},${outline * 2},${shadow * 2},5,50,50,50,1`
     );
 
-    const rawText = (s.uppercase ?? true) ? (sub.text || '').toUpperCase() : (sub.text || '');
-    const cleanText = rawText.replace(/\r?\n/g, '\\N');
+    const isUpper = (s.uppercase ?? true);
+    const toAssFormattedText = (txt) => {
+      const baseB = bold ? 1 : 0;
+      const baseI = italic ? 1 : 0;
+      const baseU = underline ? 1 : 0;
+      return String(txt || '')
+        .split(/(<\/?[biu]>)/gi)
+        .map(part => {
+          if (/^<b>$/i.test(part)) return '{\\b1}';
+          if (/^<\/b>$/i.test(part)) return `{\\b${baseB}}`;
+          if (/^<i>$/i.test(part)) return '{\\i1}';
+          if (/^<\/i>$/i.test(part)) return `{\\i${baseI}}`;
+          if (/^<u>$/i.test(part)) return '{\\u1}';
+          if (/^<\/u>$/i.test(part)) return `{\\u${baseU}}`;
+          return isUpper ? part.toUpperCase() : part;
+        })
+        .join('')
+        .replace(/\r?\n/g, '\\N');
+    };
+    const cleanText = toAssFormattedText(sub.text || '');
     const durMs = Math.max(100, Math.round(((sub.end || 0) - (sub.start || 0)) * 1000));
     let inMs = animIn === 'none' ? 0 : Math.max(20, Math.round(inSec * 1000));
     let outMs = animOut === 'none' ? 0 : Math.max(20, Math.round(outSec * 1000));
