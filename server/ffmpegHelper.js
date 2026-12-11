@@ -943,7 +943,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   return header + events.join('\n');
 }
 
-function appendClipAnimationFilters(filterParts, c, scaledDur, w, h, idx, srcLabel, outLabel, projectHasXfade) {
+function appendClipAnimationFilters(filterParts, c, scaledDur, w, h, idx, srcLabel, outLabel, projectHasXfade, inPadF = 0, outPadF = 0) {
   const animIn = c.animIn && c.animIn !== 'none' ? c.animIn : null;
   const animOut = c.animOut && c.animOut !== 'none' ? c.animOut : null;
   let inDur = animIn ? Math.max(0.15, Number(c.animInDur) || 0.6) : 0;
@@ -1075,8 +1075,10 @@ function appendClipAnimationFilters(filterParts, c, scaledDur, w, h, idx, srcLab
     postFilters.push(`fade=t=out:st=${outS}:d=${outD}`);
   }
   if (projectHasXfade) {
-    const exactFrames = Math.max(3, Math.round(scaledDur * 30));
-    postFilters.push(`tpad=stop_mode=clone:stop_duration=0.2,fps=30,trim=start_frame=0:end_frame=${exactFrames},setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p`);
+    const exactFrames = Math.max(3, Math.round(scaledDur * 30)) + (inPadF || 0) + (outPadF || 0);
+    const startPadSec = ((inPadF || 0) / 30).toFixed(4);
+    const stopPadSec = (((outPadF || 0) / 30) + 0.2).toFixed(4);
+    postFilters.push(`tpad=start_mode=clone:start_duration=${startPadSec}:stop_mode=clone:stop_duration=${stopPadSec},fps=30,trim=start_frame=0:end_frame=${exactFrames},setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p`);
   }
 
   filterParts.push(`[${cur}]${postFilters.length > 0 ? postFilters.join(',') : 'null'}[${outLabel}]`);
@@ -1583,6 +1585,29 @@ export function executeRender({
     ]);
     const projectHasXfade = activeClips.length > 1 && activeClips.slice(0, -1).some(cl => VALID_XFADES_SET.has(cl.transitionToNext));
 
+    // Precompute zero-drift transition padding so xfade overlaps do NOT shorten total timeline duration
+    const clipBaseFrames = activeClips.map(cl => Math.max(3, Math.round(((cl.end - cl.start) / (cl.speed || 1.0)) * 30)));
+    const clipInPadFrames = new Array(activeClips.length).fill(0);
+    const clipOutPadFrames = new Array(activeClips.length).fill(0);
+    const clipTransFrames = new Array(activeClips.length).fill(0);
+    if (projectHasXfade) {
+      for (let i = 0; i < activeClips.length - 1; i++) {
+        const cl = activeClips[i];
+        const prevDur = clipBaseFrames[i] / 30;
+        const currDur = clipBaseFrames[i + 1] / 30;
+        if (VALID_XFADES_SET.has(cl.transitionToNext) && Math.min(prevDur, currDur) > 0.3) {
+          const reqDur = Number(cl.transitionDuration) || 0.5;
+          const maxDur = Math.max(0.2, Math.min(prevDur, currDur) * 0.8);
+          const dFrames = Math.max(6, Math.round(Math.min(reqDur, maxDur) * 30));
+          const outPad = Math.floor(dFrames / 2);
+          const inPad = dFrames - outPad;
+          clipTransFrames[i] = dFrames;
+          clipOutPadFrames[i] = outPad;
+          clipInPadFrames[i + 1] = inPad;
+        }
+      }
+    }
+
     activeClips.forEach((c, idx) => {
       const srcPath = c.videoPath || inputVideo;
       const vSrc = videoInputMap[srcPath] || 0;
@@ -1653,17 +1678,29 @@ export function executeRender({
         filterParts.push(`[${fgSub}_in]${fgChain}[${fgSub}]`);
 
         const hasClipAnim = (c.animIn && c.animIn !== 'none') || (c.animOut && c.animOut !== 'none');
-        const exactFrames = Math.max(3, Math.round(scaledDur * 30));
+        const inPadF = clipInPadFrames[idx] || 0;
+        const outPadF = clipOutPadFrames[idx] || 0;
+        const exactFrames = (clipBaseFrames[idx] || Math.max(3, Math.round(scaledDur * 30))) + inPadF + outPadF;
+        const startPadSec = (inPadF / 30).toFixed(4);
+        const stopPadSec = ((outPadF / 30) + 0.2).toFixed(4);
         const xfadeSync = (!hasClipAnim && projectHasXfade)
-          ? `,tpad=stop_mode=clone:stop_duration=0.2,fps=30,trim=start_frame=0:end_frame=${exactFrames},setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p`
+          ? `,tpad=start_mode=clone:start_duration=${startPadSec}:stop_mode=clone:stop_duration=${stopPadSec},fps=30,trim=start_frame=0:end_frame=${exactFrames},setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p`
           : '';
         const vTargetLbl = hasClipAnim ? `preanim_${idx}` : vLabel;
         filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'${xfadeSync}[${vTargetLbl}]`);
         if (hasClipAnim) {
-          appendClipAnimationFilters(filterParts, c, scaledDur, targetCanvasW, targetCanvasH, idx, vTargetLbl, vLabel, projectHasXfade);
+          appendClipAnimationFilters(filterParts, c, scaledDur, targetCanvasW, targetCanvasH, idx, vTargetLbl, vLabel, projectHasXfade, inPadF, outPadF);
         }
 
-        const audioNorm = ',aresample=48000:async=1,aformat=sample_fmts=fltp:channel_layouts=stereo';
+        let audioNorm = ',aresample=48000:async=1,aformat=sample_fmts=fltp:channel_layouts=stereo';
+        if (projectHasXfade && inPadF > 0) {
+          const msIn = Math.round((inPadF / 30) * 1000);
+          audioNorm += `,adelay=${msIn}|${msIn}`;
+        }
+        if (projectHasXfade && outPadF > 0) {
+          const secOut = (outPadF / 30).toFixed(4);
+          audioNorm += `,apad=pad_dur=${secOut}`;
+        }
         if (!srcHasAudio) {
           filterParts.push(`anullsrc=r=48000:cl=stereo,${aFilters}${audioNorm}[${aLabel}]`);
         } else {
@@ -1736,10 +1773,15 @@ export function executeRender({
         'wipeleft', 'wiperight', 'wipeup', 'wipedown', 'horzopen', 'vertopen',
         'circleopen', 'circleclose', 'zoomin', 'radial', 'pixelize', 'diagtl'
       ]);
+      const hasClipAnim = (c.animIn && c.animIn !== 'none') || (c.animOut && c.animOut !== 'none');
       const hasAnyXfade = activeClips.length > 1 && activeClips.slice(0, -1).some(cl => VALID_XFADES.has(cl.transitionToNext));
-      if (hasAnyXfade) {
-        const exactFrames = Math.max(3, Math.round(scaledDur * 30));
-        vFilters += `,tpad=stop_mode=clone:stop_duration=0.2,fps=30,trim=start_frame=0:end_frame=${exactFrames},setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p`;
+      const inPadF = clipInPadFrames[idx] || 0;
+      const outPadF = clipOutPadFrames[idx] || 0;
+      if (hasAnyXfade && !hasClipAnim) {
+        const exactFrames = (clipBaseFrames[idx] || Math.max(3, Math.round(scaledDur * 30))) + inPadF + outPadF;
+        const startPadSec = (inPadF / 30).toFixed(4);
+        const stopPadSec = ((outPadF / 30) + 0.2).toFixed(4);
+        vFilters += `,tpad=start_mode=clone:start_duration=${startPadSec}:stop_mode=clone:stop_duration=${stopPadSec},fps=30,trim=start_frame=0:end_frame=${exactFrames},setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p`;
       }
 
       // Per-Clip Audio Volume & Track Mute (supports Keyframes)
@@ -1754,13 +1796,20 @@ export function executeRender({
         }
       }
 
-      const hasClipAnim = (c.animIn && c.animIn !== 'none') || (c.animOut && c.animOut !== 'none');
       const vTargetLbl = hasClipAnim ? `preanim_${idx}` : vLabel;
       filterParts.push(`[${vSrc}:v]${vFilters}[${vTargetLbl}]`);
       if (hasClipAnim) {
-        appendClipAnimationFilters(filterParts, c, scaledDur, targetCanvasW, targetCanvasH, idx, vTargetLbl, vLabel, projectHasXfade);
+        appendClipAnimationFilters(filterParts, c, scaledDur, targetCanvasW, targetCanvasH, idx, vTargetLbl, vLabel, projectHasXfade, inPadF, outPadF);
       }
-      const audioNorm = ',aresample=48000:async=1,aformat=sample_fmts=fltp:channel_layouts=stereo';
+      let audioNorm = ',aresample=48000:async=1,aformat=sample_fmts=fltp:channel_layouts=stereo';
+      if (projectHasXfade && inPadF > 0) {
+        const msIn = Math.round((inPadF / 30) * 1000);
+        audioNorm += `,adelay=${msIn}|${msIn}`;
+      }
+      if (projectHasXfade && outPadF > 0) {
+        const secOut = (outPadF / 30).toFixed(4);
+        audioNorm += `,apad=pad_dur=${secOut}`;
+      }
       if (!srcHasAudio) {
         filterParts.push(`anullsrc=r=48000:cl=stereo,${aFilters}${audioNorm}[${aLabel}]`);
       } else {
@@ -1779,35 +1828,30 @@ export function executeRender({
     const useXfadeChain = activeClips.length > 1 && activeClips.slice(0, -1).some(cl => VALID_XFADES_CHAIN.has(cl.transitionToNext));
 
     if (useXfadeChain) {
-      const getExactDur = (cl) => Math.max(3, Math.round(((cl.end - cl.start) / (cl.speed || 1.0)) * 30)) / 30;
       let curV = clipLabelsV[0].replace(/^\[|\]$/g, '');
       let curA = clipLabelsA[0].replace(/^\[|\]$/g, '');
-      let accDur = getExactDur(activeClips[0]);
+      let accDur = ((clipBaseFrames[0] || 3) + (clipOutPadFrames[0] || 0)) / 30;
 
       for (let i = 1; i < activeClips.length; i++) {
-        const prevClip = activeClips[i - 1];
-        const currClip = activeClips[i];
-        const prevDur = getExactDur(prevClip);
-        const currDur = getExactDur(currClip);
+        const currTotalDur = ((clipBaseFrames[i] || 3) + (clipInPadFrames[i] || 0) + (clipOutPadFrames[i] || 0)) / 30;
         const vNextIn = clipLabelsV[i].replace(/^\[|\]$/g, '');
         const aNextIn = clipLabelsA[i].replace(/^\[|\]$/g, '');
         const isLast = i === activeClips.length - 1;
         const outV = isLast ? 'basev' : `xv${i}`;
         const outA = isLast ? 'basea' : `xa${i}`;
 
-        const trType = prevClip.transitionToNext;
-        if (VALID_XFADES_CHAIN.has(trType) && Math.min(prevDur, currDur) > 0.3) {
-          const requestedDur = Number(prevClip.transitionDuration) || 0.5;
-          const maxAllowedDur = Math.max(0.2, Math.min(prevDur, currDur) * 0.8);
-          const d = Math.max(0.2, Math.round(Math.min(requestedDur, maxAllowedDur) * 30) / 30);
+        const dFrames = clipTransFrames[i - 1] || 0;
+        const trType = activeClips[i - 1].transitionToNext;
+        if (dFrames > 0 && VALID_XFADES_CHAIN.has(trType)) {
+          const d = dFrames / 30;
           const offset = Math.max(0, accDur - d);
           filterParts.push(`[${curV}][${vNextIn}]xfade=transition=${trType}:duration=${d.toFixed(3)}:offset=${offset.toFixed(3)},settb=AVTB,setpts=N/(30*TB)[${outV}]`);
           filterParts.push(`[${curA}][${aNextIn}]acrossfade=d=${d.toFixed(3)}:c1=tri:c2=tri[${outA}]`);
-          accDur = accDur + currDur - d;
+          accDur = accDur + currTotalDur - d;
         } else {
           filterParts.push(`[${curV}][${vNextIn}]concat=n=2:v=1:a=0,fps=30,settb=AVTB,format=yuv420p[${outV}]`);
           filterParts.push(`[${curA}][${aNextIn}]concat=n=2:v=0:a=1[${outA}]`);
-          accDur = accDur + currDur;
+          accDur = accDur + currTotalDur;
         }
         curV = outV;
         curA = outA;
