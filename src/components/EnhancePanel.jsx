@@ -1,6 +1,78 @@
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Eye, Smartphone, Zap, CheckCircle2, Sliders, ShieldCheck, Play, RefreshCw, X, Layers, Film } from 'lucide-react';
+import { Sparkles, Eye, Smartphone, Zap, CheckCircle2, Sliders, ShieldCheck, Play, RefreshCw, X, Layers, Film, Sun, Palette, Wand2, RotateCcw } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
+
+const DEFAULT_COLOR_ADJUST = {
+  temperature: 0,
+  tint: 0,
+  brightness: 0,
+  contrast: 0,
+  highlights: 0,
+  shadows: 0,
+  whites: 0,
+  blacks: 0,
+  vibrance: 0,
+  saturation: 0,
+  sharpness: 0,
+  clarity: 0,
+  vignette: 0
+};
+
+const AUTO_COLOR_ADJUST = {
+  temperature: 4,
+  tint: 0,
+  brightness: 8,
+  contrast: 16,
+  highlights: -10,
+  shadows: 18,
+  whites: 10,
+  blacks: -8,
+  vibrance: 18,
+  saturation: 8,
+  sharpness: 25,
+  clarity: 16,
+  vignette: 0
+};
+
+const COLOR_SECTIONS = [
+  {
+    title: 'Balanço de Brancos',
+    icon: Sun,
+    items: [
+      { key: 'temperature', label: 'Temperatura', min: -100, max: 100, track: 'from-sky-500/40 via-slate-600 to-amber-500/50' },
+      { key: 'tint', label: 'Matiz', min: -100, max: 100, track: 'from-emerald-500/40 via-slate-600 to-fuchsia-500/40' }
+    ]
+  },
+  {
+    title: 'Iluminação',
+    icon: Sun,
+    items: [
+      { key: 'brightness', label: 'Brilho', min: -100, max: 100 },
+      { key: 'contrast', label: 'Contraste', min: -100, max: 100 },
+      { key: 'highlights', label: 'Destaques', min: -100, max: 100 },
+      { key: 'shadows', label: 'Sombras', min: -100, max: 100 },
+      { key: 'whites', label: 'Brancos', min: -100, max: 100 },
+      { key: 'blacks', label: 'Pretos', min: -100, max: 100 }
+    ]
+  },
+  {
+    title: 'Cor',
+    icon: Palette,
+    items: [
+      { key: 'vibrance', label: 'Vibração', min: -100, max: 100 },
+      { key: 'saturation', label: 'Saturação', min: -100, max: 100 }
+    ]
+  },
+  {
+    title: 'Textura',
+    icon: Eye,
+    items: [
+      { key: 'sharpness', label: 'Nitidez', min: 0, max: 100 },
+      { key: 'clarity', label: 'Claridade', min: -100, max: 100 },
+      { key: 'vignette', label: 'Vinheta', min: 0, max: 100 }
+    ]
+  }
+];
 
 export default function EnhancePanel({
   enhancement,
@@ -21,6 +93,7 @@ export default function EnhancePanel({
   const [aiAvailable, setAiAvailable] = useState(false);
   const [aiProgress, setAiProgress] = useState(null); // { percent, message }
   const [aiModel, setAiModel] = useState('auto'); // 'auto' | 'realesrgan-x4plus' | 'realesr-animevideov3'
+  const [subMode, setSubMode] = useState('adjust'); // 'adjust' | 'presets'
 
   useEffect(() => {
     fetch('/api/ai-status')
@@ -93,6 +166,32 @@ export default function EnhancePanel({
   const currentActive = applyScope === 'selected'
     ? (selectedClip?.enhancement || 'none')
     : enhancement;
+
+  const currentColorAdjust = {
+    ...DEFAULT_COLOR_ADJUST,
+    ...(selectedClip?.colorAdjust || {})
+  };
+
+  const hasAnyColorAdjust = Object.keys(DEFAULT_COLOR_ADJUST).some(
+    (k) => (currentColorAdjust[k] || 0) !== 0
+  );
+
+  const updateColorAdjust = (patch, forceAll = false) => {
+    setClips(prev => prev.map(c => {
+      const shouldUpdate = forceAll || applyScope === 'all' || targetClipIds.includes(c.id);
+      if (!shouldUpdate) return c;
+      const merged = { ...DEFAULT_COLOR_ADJUST, ...(c.colorAdjust || {}), ...patch };
+      return { ...c, colorAdjust: merged };
+    }));
+  };
+
+  const resetColorAdjust = () => {
+    setClips(prev => prev.map(c => {
+      const shouldReset = applyScope === 'all' || targetClipIds.includes(c.id);
+      if (!shouldReset) return c;
+      return { ...c, colorAdjust: { ...DEFAULT_COLOR_ADJUST } };
+    }));
+  };
 
   const handleSelectPreset = (presetId) => {
     if (applyScope === 'selected' && targetClipIds.length > 0) {
@@ -223,11 +322,39 @@ export default function EnhancePanel({
       <div>
         <h3 className="font-bold text-slate-200 text-sm flex items-center gap-2 mb-1">
           <Sparkles className="w-4 h-4 text-cyan-400" />
-          Restauração de Vídeo (WhatsApp & Baixa Resolução)
+          Ajustes de Imagem, Cor & Restauração
         </h3>
         <p className="text-slate-400 text-[11px]">
-          Filtros calibrados para corrigir compressão. Selecione onde aplicar e escolha a melhoria desejada.
+          Ajuste brilho, contraste, nitidez, tons e cor em tempo real para fotos e vídeos.
         </p>
+      </div>
+
+      {/* Mode Switch: Ajuste Fino (Canva-style) vs Filtros & IA */}
+      <div className="grid grid-cols-2 gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+        <button
+          type="button"
+          onClick={() => setSubMode('adjust')}
+          className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            subMode === 'adjust'
+              ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Sliders className="w-3.5 h-3.5" />
+          <span>Ajustar Cor & Luz</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubMode('presets')}
+          className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            subMode === 'presets'
+              ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Filtros & IA</span>
+        </button>
       </div>
 
       {/* Scope Selector: Apply to whole video OR only selected clip */}
@@ -268,6 +395,102 @@ export default function EnhancePanel({
         )}
       </div>
 
+      {subMode === 'adjust' && (
+        <div className="space-y-3">
+          {/* Auto-Enhance & Reset Actions */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => updateColorAdjust(AUTO_COLOR_ADJUST)}
+              disabled={!selectedClip}
+              className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-indigo-500/20 cursor-pointer transition"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>Ajuste Automático</span>
+            </button>
+            <button
+              type="button"
+              onClick={resetColorAdjust}
+              disabled={!hasAnyColorAdjust}
+              title="Zerar todos os ajustes deste trecho"
+              className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300 text-xs font-semibold border border-slate-700 flex items-center gap-1 cursor-pointer transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Zerar</span>
+            </button>
+          </div>
+
+          {!selectedClip ? (
+            <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 text-center text-slate-400 text-xs">
+              Selecione uma foto ou vídeo na linha do tempo para ajustar cor e iluminação.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {COLOR_SECTIONS.map((section) => {
+                const SecIcon = section.icon;
+                return (
+                  <div key={section.title} className="bg-slate-900/70 border border-slate-800/90 rounded-xl p-3 space-y-2.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-200 border-b border-slate-800 pb-1.5">
+                      <SecIcon className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>{section.title}</span>
+                    </div>
+                    <div className="space-y-2">
+                      {section.items.map((item) => {
+                        const val = currentColorAdjust[item.key] || 0;
+                        return (
+                          <div key={item.key} className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() => updateColorAdjust({ [item.key]: 0 })}
+                                title="Clique para zerar este ajuste"
+                                className={`font-medium transition cursor-pointer ${
+                                  val !== 0 ? 'text-cyan-300 hover:text-cyan-200' : 'text-slate-300 hover:text-white'
+                                }`}
+                              >
+                                {item.label}
+                              </button>
+                              <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-950 border ${
+                                val !== 0 ? 'border-cyan-500/40 text-cyan-300' : 'border-slate-800 text-slate-400'
+                              }`}>
+                                {val > 0 ? `+${val}` : val}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={item.min}
+                              max={item.max}
+                              step={1}
+                              value={val}
+                              onChange={(e) => updateColorAdjust({ [item.key]: Number(e.target.value) })}
+                              className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-cyan-400 ${
+                                item.track ? `bg-gradient-to-r ${item.track}` : 'bg-slate-800'
+                              }`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {clips.length > 1 && hasAnyColorAdjust && (
+                <button
+                  type="button"
+                  onClick={() => updateColorAdjust(currentColorAdjust, true)}
+                  className="w-full py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] font-semibold border border-slate-700 cursor-pointer transition"
+                >
+                  Copiar ajustes deste trecho para todos os {clips.length} trechos
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {subMode === 'presets' && (
+        <div className="space-y-4">
       {/* AI Neural Super-Resolution (Real-ESRGAN) */}
       {aiAvailable && selectedClip && (
         <div className="bg-gradient-to-br from-emerald-950/50 via-slate-900 to-cyan-950/40 p-3.5 rounded-xl border border-emerald-500/40 space-y-2.5 shadow-lg">
@@ -442,6 +665,8 @@ export default function EnhancePanel({
           Transforma vídeos horizontais em 9:16 vertical preenchendo as faixas laterais com uma versão desfocada do próprio vídeo.
         </p>
       </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1114,6 +1114,26 @@ export default function Player({
     const isTurboActive = activeEnhancement === 'whatsapp_turbo';
     const isSuperActive = activeEnhancement === 'super_1080p';
 
+    const colorAdj = activeClip?.colorAdjust || null;
+    const colorCssFilters = [];
+    if (colorAdj) {
+      const bright = Math.max(0.2, 1 + ((colorAdj.brightness || 0) * 0.45 + (colorAdj.highlights || 0) * 0.16 + (colorAdj.shadows || 0) * 0.18 + (colorAdj.whites || 0) * 0.12 + (colorAdj.blacks || 0) * 0.12) / 100);
+      const contr = Math.max(0.25, 1 + ((colorAdj.contrast || 0) * 0.65 + (colorAdj.clarity || 0) * 0.22 + ((colorAdj.whites || 0) - (colorAdj.blacks || 0)) * 0.14) / 100);
+      const sat = Math.max(0, 1 + ((colorAdj.saturation || 0) * 0.95 + (colorAdj.vibrance || 0) * 0.5) / 100);
+      const temp = colorAdj.temperature || 0;
+      const tint = colorAdj.tint || 0;
+      const sharp = colorAdj.sharpness || 0;
+      if (Math.abs(bright - 1) > 0.005) colorCssFilters.push(`brightness(${bright.toFixed(3)})`);
+      if (Math.abs(contr - 1) > 0.005) colorCssFilters.push(`contrast(${contr.toFixed(3)})`);
+      if (Math.abs(sat - 1) > 0.005) colorCssFilters.push(`saturate(${sat.toFixed(3)})`);
+      if (temp > 0) colorCssFilters.push(`sepia(${Math.min(0.45, temp * 0.0035).toFixed(3)})`);
+      const hueDeg = (tint * 0.9) + (temp * -0.14);
+      if (Math.abs(hueDeg) > 0.4) colorCssFilters.push(`hue-rotate(${hueDeg.toFixed(1)}deg)`);
+      if (sharp >= 15 && !isCasActive && !isTurboActive) colorCssFilters.push('url(#video-cas-sharp)');
+    }
+    const colorCssFilterStr = colorCssFilters.join(' ');
+    const vignetteStrength = Math.max(0, Math.min(100, colorAdj?.vignette || 0));
+
     // Live Transition Preview Calculation (runs smoothly during playback & scrubbing)
     let trOpacity = 1;
     let trTranslateX = 0;
@@ -1493,7 +1513,7 @@ export default function Player({
                       transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) rotate(${animRotate}deg) scale(${scaleRatio * trScale * activeScaleX}, ${scaleRatio * trScale * activeScaleY})`,
                       opacity: trOpacity,
                       clipPath: trClipPath,
-                      filter: trBlur > 0 ? `blur(${trBlur.toFixed(1)}px)` : undefined,
+                      filter: [colorCssFilterStr, trBlur > 0 ? `blur(${trBlur.toFixed(1)}px)` : ''].filter(Boolean).join(' ') || undefined,
                       transition: trIsActive ? 'none' : 'transform 0.05s ease-out',
                       zIndex: 10
                     }}
@@ -1579,6 +1599,7 @@ export default function Player({
                           : isSuperActive
                             ? 'contrast(1.06) saturate(1.06)'
                             : '',
+                      colorCssFilterStr,
                       trBlur > 0 ? `blur(${trBlur.toFixed(1)}px)` : ''
                     ].filter(Boolean).join(' ') || undefined
                   }}
@@ -1616,6 +1637,17 @@ export default function Player({
                   }}
                   onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
                 />
+
+                {/* Vignette overlay for fine color adjustments */}
+                {vignetteStrength > 0 && isCurrentTrackVisible && (
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      zIndex: 10,
+                      background: `radial-gradient(circle, transparent ${Math.max(25, 65 - vignetteStrength * 0.35)}%, rgba(0, 0, 0, ${(vignetteStrength / 100 * 0.85).toFixed(3)}) 100%)`
+                    }}
+                  />
+                )}
 
                 {/* Interactive Corner Resize Box for Selected Base Clip (hidden during playback, fitted to actual media aspect) */}
                 {activeClip && selectedClipId === activeClip.id && isCurrentTrackVisible && !isPlaying && (() => {

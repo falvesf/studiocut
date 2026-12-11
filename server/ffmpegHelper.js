@@ -1577,6 +1577,50 @@ export function executeRender({
       return '';
     };
 
+    const buildColorAdjustFilter = (adj) => {
+      if (!adj || typeof adj !== 'object') return '';
+      const parts = [];
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const b = Number(adj.brightness) || 0;
+      const cVal = Number(adj.contrast) || 0;
+      const hi = Number(adj.highlights) || 0;
+      const sh = Number(adj.shadows) || 0;
+      const wh = Number(adj.whites) || 0;
+      const bl = Number(adj.blacks) || 0;
+      const vib = Number(adj.vibrance) || 0;
+      const sat = Number(adj.saturation) || 0;
+      const temp = Number(adj.temperature) || 0;
+      const tint = Number(adj.tint) || 0;
+      const sharp = Number(adj.sharpness) || 0;
+      const clarity = Number(adj.clarity) || 0;
+      const vig = Number(adj.vignette) || 0;
+
+      const eqBright = clamp((b / 100) * 0.35 + (wh / 100) * 0.08 + (bl / 100) * 0.08 + (hi / 100) * 0.06, -0.8, 0.8);
+      const eqContr = clamp(1 + (cVal / 100) * 0.65 + (clarity / 100) * 0.18 + ((wh - bl) / 200) * 0.22, 0.2, 2.5);
+      const eqSat = clamp(1 + (sat / 100) * 0.95 + (vib / 100) * 0.45, 0.0, 3.0);
+      const eqGamma = clamp(1 - (sh / 100) * 0.25 - (hi / 100) * 0.12, 0.3, 2.5);
+
+      if (Math.abs(eqBright) > 0.005 || Math.abs(eqContr - 1) > 0.005 || Math.abs(eqSat - 1) > 0.005 || Math.abs(eqGamma - 1) > 0.005) {
+        parts.push(`eq=brightness=${eqBright.toFixed(3)}:contrast=${eqContr.toFixed(3)}:saturation=${eqSat.toFixed(3)}:gamma=${eqGamma.toFixed(3)}`);
+      }
+      if (Math.abs(temp) >= 1) {
+        const t = clamp((temp / 100) * 0.24, -0.5, 0.5);
+        parts.push(`colorbalance=rs=${t.toFixed(3)}:gs=${(t * 0.15).toFixed(3)}:bs=${(-t).toFixed(3)}:rm=${(t * 0.7).toFixed(3)}:bm=${(-t * 0.7).toFixed(3)}`);
+      }
+      if (Math.abs(tint) >= 1) {
+        parts.push(`hue=h=${(tint * 0.9).toFixed(1)}`);
+      }
+      if (sharp > 0 || clarity > 0) {
+        const lumaAmt = clamp((sharp / 100) * 1.4 + Math.max(0, clarity / 100) * 0.6, 0, 2.2);
+        if (lumaAmt > 0.02) parts.push(`unsharp=5:5:${lumaAmt.toFixed(2)}:5:5:0.0`);
+      }
+      if (vig > 0) {
+        const angle = clamp((vig / 100) * 0.95, 0.05, 1.2);
+        parts.push(`vignette=angle=${angle.toFixed(3)}`);
+      }
+      return parts.join(',');
+    };
+
     const VALID_XFADES_SET = new Set([
       'fade', 'fadeblack', 'fadewhite', 'dissolve',
       'slideleft', 'slideright', 'slideup', 'slidedown', 'smoothleft', 'smoothright',
@@ -1655,6 +1699,7 @@ export function executeRender({
       const clipEnhance = c.enhancement || enhancement;
       const preEnhance = buildEnhancePreScale(clipEnhance);
       const postEnhance = buildEnhancePostScale(clipEnhance);
+      const colorFilter = buildColorAdjustFilter(c.colorAdjust);
 
       if (c.blurBg) {
         const blurAmt = Math.max(5, Math.min(50, Math.round(c.blurAmount || 25)));
@@ -1671,6 +1716,7 @@ export function executeRender({
         let fgChain = preEnhance ? `${preEnhance},` : '';
         fgChain += `scale=w='if(gt(a,${targetCanvasW}/${targetCanvasH}),max(16,round(${targetCanvasW}*${factor}/2)*2),-2)':h='if(gt(a,${targetCanvasW}/${targetCanvasH}),-2,max(16,round(${targetCanvasH}*${factor}/2)*2))':flags=lanczos`;
         if (postEnhance) fgChain += `,${postEnhance}`;
+        if (colorFilter) fgChain += `,${colorFilter}`;
         if (bw > 0) {
           fgChain += `,pad=iw+${bw * 2}:ih+${bw * 2}:${bw}:${bw}:${borderCol}`;
         }
@@ -1743,6 +1789,9 @@ export function executeRender({
       // Per-clip enhancement (Hardware RTX & High-Fidelity Filters)
       if (postEnhance) {
         vFilters += `,${postEnhance}`;
+      }
+      if (colorFilter) {
+        vFilters += `,${colorFilter}`;
       }
       if (clipEnhance === 'super_1080p' && !(canvasW > 0 && canvasH > 0)) {
         vFilters += `,scale=w='max(1920,in_w)':h=-2:flags=lanczos`;
