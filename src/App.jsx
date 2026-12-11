@@ -1623,9 +1623,11 @@ export default function App() {
     }
   };
 
-  const handleSelectClip = (clipId) => {
+  const handleSelectClip = (clipId, preserveMulti = false) => {
     setSelectedClipId(clipId);
-    setSelectedClipIds(clipId ? [clipId] : []);
+    if (!preserveMulti) {
+      setSelectedClipIds(clipId ? [clipId] : []);
+    }
     if (!clipId) return;
     const target = clips.find(c => c.id === clipId);
     if (!target) return;

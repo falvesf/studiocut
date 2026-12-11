@@ -628,7 +628,7 @@ export default function Timeline({
       if (merged.length > 0) {
         setSelectedAudioClipId(null);
         setSelectedSubtitleId(null);
-        setSelectedClipId(merged[0]);
+        setSelectedClipId(merged[0], true);
       }
     };
 
@@ -675,7 +675,7 @@ export default function Timeline({
         const base = prev.length > 0 ? prev : (selectedClipId ? [selectedClipId] : []);
         const exists = base.includes(clip.id);
         const next = exists ? base.filter(id => id !== clip.id) : [...base, clip.id];
-        setSelectedClipId(next[next.length - 1] || null);
+        setSelectedClipId(next[next.length - 1] || null, true);
         return next;
       });
       return;
@@ -691,7 +691,7 @@ export default function Timeline({
         const [lo, hi] = [Math.min(idxA, idxB), Math.max(idxA, idxB)];
         const rangeIds = sameTrack.slice(lo, hi + 1).map(c => c.id);
         setSelectedClipIds(rangeIds);
-        setSelectedClipId(clip.id);
+        setSelectedClipId(clip.id, true);
         return;
       }
     }
@@ -701,7 +701,7 @@ export default function Timeline({
     if (!isGroupDrag) {
       setSelectedClipIds([clip.id]);
     }
-    setSelectedClipId(clip.id);
+    setSelectedClipId(clip.id, isGroupDrag);
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -1592,7 +1592,7 @@ export default function Timeline({
     setSelectedAudioClipId(null);
     setSelectedSubtitleId(null);
     setSelectedClipIds(tClips.map(c => c.id));
-    setSelectedClipId(tClips[0].id);
+    setSelectedClipId(tClips[0].id, true);
   };
 
   // Close all blank gaps on a track by packing clips sequentially from 0
@@ -2890,8 +2890,10 @@ export default function Timeline({
                             e.stopPropagation();
                             if (!selectedClipIds.includes(clip.id)) {
                               setSelectedClipIds([clip.id]);
+                              setSelectedClipId(clip.id);
+                            } else {
+                              setSelectedClipId(clip.id, true);
                             }
-                            setSelectedClipId(clip.id);
                             const menuW = 230;
                             const menuH = 240;
                             const x = Math.min(e.clientX, window.innerWidth - menuW - 12);
