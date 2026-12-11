@@ -576,6 +576,7 @@ export default function Player({
     }, [clips.length, audioClips.length, duration]);
 
     const previewWindowRef = useRef(null);
+    const pendingSeekRef = useRef(null);
     const videoAudioNodesRef = useRef(null);
     const activeVideoGainRef = useRef(1.0);
 
@@ -751,19 +752,25 @@ export default function Player({
 
       if (inRange) {
         const targetSourceTime = activeClip.start + (currentTime - s) * (activeClip.speed || 1.0);
-        const drift = Math.abs(videoRef.current.currentTime - targetSourceTime);
+        const el = videoRef.current;
+        const drift = Math.abs(el.currentTime - targetSourceTime);
 
-        // Keep in sync (instant snap on clip transition, when paused, or if audio/video drifts > 0.25s)
-        if (isNewClip || !isPlaying || drift > 0.25) {
-          videoRef.current.currentTime = targetSourceTime;
-        }
-
-        if (isPlaying && videoRef.current.paused) {
-          videoRef.current.play().catch(() => { });
-        } else if (!isPlaying && !videoRef.current.paused) {
-          videoRef.current.pause();
+        if (el.readyState < 1) {
+          // Video metadata not loaded yet (src just switched) — defer seek & play until loadedmetadata/canplay
+          pendingSeekRef.current = { clipId: activeClip.id, targetTime: targetSourceTime };
+        } else {
+          if (isNewClip || !isPlaying || drift > 0.25) {
+            el.currentTime = targetSourceTime;
+            pendingSeekRef.current = null;
+          }
+          if (isPlaying && el.paused && el.readyState >= 2) {
+            el.play().catch(() => { });
+          } else if (!isPlaying && !el.paused) {
+            el.pause();
+          }
         }
       } else {
+        pendingSeekRef.current = null;
         // In gap between clips
         if (!videoRef.current.paused) {
           videoRef.current.pause();
@@ -1542,11 +1549,32 @@ export default function Player({
                   muted={isCurrentTrackMuted}
                   playsInline
                   onLoadedMetadata={(e) => {
-                    const { videoWidth, videoHeight } = e.currentTarget;
+                    const el = e.currentTarget;
+                    const { videoWidth, videoHeight } = el;
                     const keyUrl = activeClip?.videoUrl || videoUrl;
                     if (videoWidth && videoHeight && keyUrl) {
                       const ratio = videoWidth / videoHeight;
                       setMediaAspectMap(prev => prev[keyUrl] === ratio ? prev : { ...prev, [keyUrl]: ratio });
+                    }
+                    if (pendingSeekRef.current && activeClip && pendingSeekRef.current.clipId === activeClip.id) {
+                      const t = pendingSeekRef.current.targetTime;
+                      if (Math.abs(el.currentTime - t) > 0.1) {
+                        el.currentTime = t;
+                      }
+                      pendingSeekRef.current = null;
+                    }
+                  }}
+                  onCanPlay={(e) => {
+                    const el = e.currentTarget;
+                    if (pendingSeekRef.current && activeClip && pendingSeekRef.current.clipId === activeClip.id) {
+                      const t = pendingSeekRef.current.targetTime;
+                      if (Math.abs(el.currentTime - t) > 0.1) {
+                        el.currentTime = t;
+                      }
+                      pendingSeekRef.current = null;
+                    }
+                    if (isPlaying && el.paused) {
+                      el.play().catch(() => {});
                     }
                   }}
                   onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
