@@ -575,6 +575,63 @@ export default function Player({
     }, [clips.length, audioClips.length, duration]);
 
     const previewWindowRef = useRef(null);
+    const videoAudioNodesRef = useRef(null);
+
+    // Real-time CapCut-style Web Audio speech noise filter for videoRef
+    useEffect(() => {
+      const level = activeClip?.denoiseLevel || 'none';
+      const el = videoRef?.current;
+      if (!el) return;
+
+      if (!videoAudioNodesRef.current && level === 'none') return;
+
+      try {
+        if (!videoAudioNodesRef.current) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaElementSource(el);
+          const highpass = ctx.createBiquadFilter();
+          highpass.type = 'highpass';
+          const lowpass = ctx.createBiquadFilter();
+          lowpass.type = 'lowpass';
+          const presence = ctx.createBiquadFilter();
+          presence.type = 'peaking';
+          presence.Q.value = 1.2;
+
+          source.connect(highpass);
+          highpass.connect(lowpass);
+          lowpass.connect(presence);
+          presence.connect(ctx.destination);
+          videoAudioNodesRef.current = { ctx, highpass, lowpass, presence };
+        }
+
+        const { ctx, highpass, lowpass, presence } = videoAudioNodesRef.current;
+        if (isPlaying && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        if (level === 'light') {
+          highpass.frequency.value = 95;
+          lowpass.frequency.value = 12000;
+          presence.frequency.value = 3000;
+          presence.gain.value = 2;
+        } else if (level === 'medium') {
+          highpass.frequency.value = 125;
+          lowpass.frequency.value = 9500;
+          presence.frequency.value = 2800;
+          presence.gain.value = 3.5;
+        } else if (level === 'strong') {
+          highpass.frequency.value = 155;
+          lowpass.frequency.value = 7800;
+          presence.frequency.value = 2600;
+          presence.gain.value = 5;
+        } else {
+          highpass.frequency.value = 20;
+          lowpass.frequency.value = 20000;
+          presence.gain.value = 0;
+        }
+      } catch (e) {}
+    }, [activeClip?.denoiseLevel, isPlaying]);
 
     useEffect(() => {
       const onPreviewTransition = (e) => {

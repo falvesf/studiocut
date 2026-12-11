@@ -183,6 +183,7 @@ export default function Timeline({
   // Drag & Drop State for moving clips in time and across tracks
   const [dragClipState, setDragClipState] = useState(null); // { clipId, startX, startY, origStart, origTrackId, currentStart, currentTrackId, deltaY, clipDur }
   const [snapGuideTime, setSnapGuideTime] = useState(null);
+  const [lockedViewDuration, setLockedViewDuration] = useState(null);
   const [transitionMenuClipId, setTransitionMenuClipId] = useState(null);
   const [transitionMenuPos, setTransitionMenuPos] = useState({ x: 0, y: 0 });
   const [localSelectedClipIds, setLocalSelectedClipIds] = useState([]);
@@ -290,9 +291,10 @@ export default function Timeline({
     contentDuration > 0 ? contentDuration * 1.15 : MIN_TIMELINE_SPAN
   );
   // Zoom < 1.0 expands the visible time span on screen (e.g. 50% shows 2x more time, 10% shows 10x more time)
-  const timelineViewDuration = zoomLevel < 1.0
+  const computedTimelineViewDuration = zoomLevel < 1.0
     ? baseTimelineDuration / Math.max(0.1, zoomLevel)
     : baseTimelineDuration;
+  const timelineViewDuration = lockedViewDuration !== null ? lockedViewDuration : computedTimelineViewDuration;
 
   const selectedClip = clipsWithTimeline.find(c => c.id === selectedClipId) || null;
 
@@ -491,9 +493,18 @@ export default function Timeline({
     const pxPerSec = rect.width / timelineViewDuration;
     const snapThresholdSec = 10 / Math.max(1, pxPerSec);
     const snapTargets = getSnapPoints(ac.id);
+    const scrollEl = trackAreaRef.current;
+    const startScrollLeft = scrollEl ? scrollEl.scrollLeft : 0;
+    setLockedViewDuration(timelineViewDuration);
 
     const onPointerMove = (moveEvent) => {
-      const deltaTimelineSec = (moveEvent.clientX - startX) / pxPerSec;
+      if (scrollEl && scrollEl.scrollWidth > scrollEl.clientWidth) {
+        const sRect = scrollEl.getBoundingClientRect();
+        if (moveEvent.clientX < sRect.left + 40) scrollEl.scrollLeft = Math.max(0, scrollEl.scrollLeft - 18);
+        else if (moveEvent.clientX > sRect.right - 40) scrollEl.scrollLeft += 18;
+      }
+      const scrollDelta = scrollEl ? (scrollEl.scrollLeft - startScrollLeft) : 0;
+      const deltaTimelineSec = ((moveEvent.clientX - startX) + scrollDelta) / pxPerSec;
       const deltaSourceSec = deltaTimelineSec * speed;
 
       if (edge === 'left') {
@@ -532,6 +543,7 @@ export default function Timeline({
     const onPointerUp = () => {
       isDraggingTrim.current = null;
       setSnapGuideTime(null);
+      setLockedViewDuration(null);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };
@@ -985,9 +997,18 @@ export default function Timeline({
     }
 
     isDraggingTrim.current = { clipId: clip.id, edge };
+    const scrollEl = trackAreaRef.current;
+    const startScrollLeft = scrollEl ? scrollEl.scrollLeft : 0;
+    setLockedViewDuration(timelineViewDuration);
 
     const onPointerMove = (moveEvent) => {
-      const deltaPx = moveEvent.clientX - startX;
+      if (scrollEl && scrollEl.scrollWidth > scrollEl.clientWidth) {
+        const sRect = scrollEl.getBoundingClientRect();
+        if (moveEvent.clientX < sRect.left + 40) scrollEl.scrollLeft = Math.max(0, scrollEl.scrollLeft - 18);
+        else if (moveEvent.clientX > sRect.right - 40) scrollEl.scrollLeft += 18;
+      }
+      const scrollDelta = scrollEl ? (scrollEl.scrollLeft - startScrollLeft) : 0;
+      const deltaPx = (moveEvent.clientX - startX) + scrollDelta;
       const deltaTimelineSec = deltaPx / pxPerSec;
 
       if (edge === 'left') {
@@ -1042,6 +1063,7 @@ export default function Timeline({
     const onPointerUp = () => {
       isDraggingTrim.current = null;
       setSnapGuideTime(null);
+      setLockedViewDuration(null);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       pushHistorySnapshot(clips, tracks, clip.id);
@@ -1391,6 +1413,7 @@ export default function Timeline({
     const onPointerUp = () => {
       isDraggingTrim.current = null;
       setSnapGuideTime(null);
+      setLockedViewDuration(null);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };

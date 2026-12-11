@@ -39,8 +39,6 @@ export default function AudioPanel({
   const [isExtracting, setIsExtracting] = useState(false);
   const [isRemovingVocals, setIsRemovingVocals] = useState(false);
   const [vocalMode, setVocalMode] = useState('ai');
-  const [isDenoising, setIsDenoising] = useState(false);
-  const [denoiseLevel, setDenoiseLevel] = useState('medium');
 
   const selectedClipIndex = clips.findIndex(c => c.id === selectedClipId);
   const selectedClip = clips[selectedClipIndex] || clips[0];
@@ -241,7 +239,7 @@ export default function AudioPanel({
 
   // One-click Vocal Remover -> creates instrumental playback track synced to timeline
   const handleRemoveVocals = async () => {
-    const useAudioClip = Boolean(selectedAudioClip && (selectedAudioClip.path || selectedAudioClip.url));
+    const useAudioClip = Boolean(selectedAudioClipId && selectedAudioClip && (selectedAudioClip.path || selectedAudioClip.url));
     const targetPath = useAudioClip
       ? (selectedAudioClip.path || selectedAudioClip.url)
       : (selectedClip?.videoPath || videoPath);
@@ -310,73 +308,19 @@ export default function AudioPanel({
     }
   };
 
-  // One-click Speech Noise Remover -> creates clean audio track synced to timeline
-  const handleDenoiseAudio = async () => {
-    const useAudioClip = Boolean(selectedAudioClip && (selectedAudioClip.path || selectedAudioClip.url));
-    const targetPath = useAudioClip
-      ? (selectedAudioClip.path || selectedAudioClip.url)
-      : (selectedClip?.videoPath || videoPath);
-    if (!targetPath) {
-      showAlert('Selecione um vídeo ou faixa de áudio para limpar ruídos.');
-      return;
-    }
+  // Instant CapCut-style per-clip Noise Reduction (no extra track created!)
+  const isTargetingAudioClip = Boolean(selectedAudioClipId && selectedAudioClip);
+  const currentDenoiseLevel = isTargetingAudioClip
+    ? (selectedAudioClip?.denoiseLevel || 'none')
+    : (selectedClip?.denoiseLevel || 'none');
 
-    setIsDenoising(true);
-    try {
-      const start = useAudioClip ? (selectedAudioClip.start ?? 0) : (selectedClip?.start ?? 0);
-      const end = useAudioClip ? (selectedAudioClip.end ?? null) : (selectedClip?.end ?? null);
-      const tStart = useAudioClip
-        ? (selectedAudioClip.timelineStart ?? 0)
-        : (selectedClip?.timelineStart ?? 0);
-
-      const res = await fetch('/api/denoise-audio', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePath: targetPath, start, end, level: denoiseLevel })
-      });
-      const data = await res.json();
-      if (!data.success) {
-        showAlert('Erro ao limpar ruídos: ' + (data.error || 'Falha desconhecida'));
-        return;
-      }
-
-      const dur = data.duration || (end && end > start ? end - start : 10);
-      const trackId = pickAvailableAudioTrackId(tStart, dur);
-      const sourceName = useAudioClip
-        ? (selectedAudioClip.name || 'Áudio')
-        : (selectedClip?.videoName || 'Vídeo');
-
-      const newAudioClip = {
-        id: `aclip_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        audioTrackId: trackId,
-        name: `Voz Limpa: ${sourceName}`,
-        path: data.filePath,
-        url: data.audioUrl,
-        duration: dur,
-        start: 0,
-        end: dur,
-        timelineStart: tStart,
-        volume: 1.0,
-        speed: useAudioClip ? (selectedAudioClip.speed || 1.0) : (selectedClip?.speed || 1.0),
-        fadeIn: 0,
-        fadeOut: 0,
-        muted: false
-      };
-
-      setAudioClips(prev => [...prev, newAudioClip]);
-      setSelectedAudioClipId(newAudioClip.id);
-
-      if (useAudioClip) {
-        updateSelectedAudioClip({ muted: true });
-      } else if (selectedClip) {
-        updateSelectedClip({ muted: true, audioExtracted: true });
-      } else {
-        setMuteOriginal(true);
-      }
-    } catch (err) {
-      showAlert('Erro ao limpar ruídos: ' + err.message);
-    } finally {
-      setIsDenoising(false);
+  const handleSetDenoiseLevel = (level) => {
+    if (isTargetingAudioClip) {
+      updateSelectedAudioClip({ denoiseLevel: level });
+    } else if (selectedClip) {
+      const targetIds = selectedClipIds && selectedClipIds.length > 1 ? selectedClipIds : [selectedClip.id];
+      const idSet = new Set(targetIds);
+      setClips(prev => prev.map(c => idSet.has(c.id) ? { ...c, denoiseLevel: level } : c));
     }
   };
 
@@ -484,63 +428,46 @@ export default function AudioPanel({
         </div>
       )}
 
-      {/* One-Click Speech Noise Removal */}
-      {(videoPath || selectedClip || selectedAudioClip) && (
-        <div className="bg-cyan-950/25 border border-cyan-500/40 p-3 rounded-xl space-y-2.5">
-          <div>
-            <div className="font-bold text-cyan-300 flex items-center gap-1.5">
-              <AudioLines className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Remover Ruídos da Voz (Áudio Limpo)</span>
+      {/* Instant CapCut-style Speech Noise Reduction (No extra track!) */}
+      {(selectedClip || (selectedAudioClipId && selectedAudioClip)) && (
+        <div className="bg-cyan-950/25 border border-cyan-500/40 p-3 rounded-xl space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-bold text-cyan-300 flex items-center gap-1.5">
+                <AudioLines className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Redução de Ruído (Estilo CapCut)</span>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                Instantâneo no trecho selecionado, sem criar nova faixa — remove ruídos no preview e na exportação
+              </p>
             </div>
-            <p className="text-[10px] text-slate-400 mt-0.5">
-              Reduz barulhos de fundo, batidas de porta e chiados destacando a fala, muta o original e insere o áudio limpo sincronizado
-            </p>
+            {currentDenoiseLevel !== 'none' && (
+              <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[9px] font-bold shrink-0">
+                Ativo
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex bg-slate-900 rounded-lg p-0.5 border border-slate-800 text-[10px]">
+          <div className="grid grid-cols-4 gap-1 bg-slate-900 rounded-lg p-1 border border-slate-800 text-[10px]">
+            {[
+              { id: 'none', label: 'Desativado' },
+              { id: 'light', label: 'Suave' },
+              { id: 'medium', label: 'Moderado' },
+              { id: 'strong', label: 'Forte' }
+            ].map(opt => (
               <button
+                key={opt.id}
                 type="button"
-                onClick={() => setDenoiseLevel('light')}
-                className={`px-2 py-1 rounded font-semibold cursor-pointer transition ${
-                  denoiseLevel === 'light' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
+                onClick={() => handleSetDenoiseLevel(opt.id)}
+                className={`py-1 rounded font-semibold cursor-pointer transition ${
+                  currentDenoiseLevel === opt.id
+                    ? (opt.id === 'none' ? 'bg-slate-700 text-white' : 'bg-cyan-600 text-white shadow')
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
-                Suave
+                {opt.label}
               </button>
-              <button
-                type="button"
-                onClick={() => setDenoiseLevel('medium')}
-                className={`px-2 py-1 rounded font-semibold cursor-pointer transition ${
-                  denoiseLevel === 'medium' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Moderado
-              </button>
-              <button
-                type="button"
-                onClick={() => setDenoiseLevel('strong')}
-                className={`px-2 py-1 rounded font-semibold cursor-pointer transition ${
-                  denoiseLevel === 'strong' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Forte
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleDenoiseAudio}
-              disabled={isDenoising}
-              className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-cyan-600/20 disabled:opacity-50"
-            >
-              {isDenoising ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <AudioLines className="w-3.5 h-3.5" />
-              )}
-              <span>{isDenoising ? 'Limpando...' : 'Limpar Ruído'}</span>
-            </button>
+            ))}
           </div>
         </div>
       )}

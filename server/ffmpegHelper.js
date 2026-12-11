@@ -426,6 +426,17 @@ export function getVocalAiPaths() {
   return null;
 }
 
+function buildDenoiseAudioFilter(level) {
+  if (!level || level === 'none') return '';
+  if (level === 'light') {
+    return 'highpass=f=85,afftdn=nf=-20:nt=w,equalizer=f=3200:t=q:w=1.2:g=2,speechnorm=e=4:r=0.0005:l=1';
+  }
+  if (level === 'strong') {
+    return 'highpass=f=130,lowpass=f=9500,afftdn=nf=-32:nt=w,anlmdn=s=0.008:p=0.003:r=0.008,agate=threshold=0.018:ratio=3:attack=15:release=180,equalizer=f=2800:t=q:w=1.2:g=4,speechnorm=e=8:r=0.0005:l=1';
+  }
+  return 'highpass=f=110,lowpass=f=11000,afftdn=nf=-25:nt=w,anlmdn=s=0.004:p=0.002:r=0.006,equalizer=f=3000:t=q:w=1.2:g=3,speechnorm=e=6:r=0.0005:l=1';
+}
+
 export async function denoiseAudioFromMedia(inputPath, outputPath, startSec = 0, endSec = null, level = 'medium') {
   const probe = await probeMedia(inputPath);
   if (!probe || !probe.hasAudio) {
@@ -1169,6 +1180,10 @@ export function executeRender({
           'asetpts=PTS-STARTPTS'
         ];
         if (Math.abs(aSpeed - 1.0) > 0.01) chain.push(`atempo=${aSpeed}`);
+      if (ac.denoiseLevel && ac.denoiseLevel !== 'none') {
+        const dn = buildDenoiseAudioFilter(ac.denoiseLevel);
+        if (dn) chain.push(dn);
+      }
         if (ac.keyframes?.volume?.length > 0) {
           const volExpr = buildFfmpegPiecewiseExpr(ac.keyframes.volume, aVol);
           chain.push(`volume='${volExpr}':eval=frame`);
@@ -1433,6 +1448,10 @@ export function executeRender({
           const aTempoStr = buildAtempoFilter(speed);
           if (aTempoStr) aFilters += `,${aTempoStr}`;
         }
+      }
+      if (srcHasAudio && !muteOriginal && !mutedTrackIds.has(c.trackId) && !c.muted && !c.audioExtracted && c.denoiseLevel && c.denoiseLevel !== 'none') {
+        const dn = buildDenoiseAudioFilter(c.denoiseLevel);
+        if (dn) aFilters += `,${dn}`;
       }
 
       // Zoom / Scale / Position / Border / Blurred Background
@@ -1860,6 +1879,10 @@ export function executeRender({
         'asetpts=PTS-STARTPTS'
       ];
       if (Math.abs(aSpeed - 1.0) > 0.01) chain.push(`atempo=${aSpeed}`);
+      if (ac.denoiseLevel && ac.denoiseLevel !== 'none') {
+        const dn = buildDenoiseAudioFilter(ac.denoiseLevel);
+        if (dn) chain.push(dn);
+      }
       if (ac.keyframes?.volume?.length > 0) {
         const volExpr = buildFfmpegPiecewiseExpr(ac.keyframes.volume, aVol);
         chain.push(`volume='${volExpr}':eval=frame`);
