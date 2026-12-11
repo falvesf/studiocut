@@ -1990,7 +1990,7 @@ export function executeRender({
 
     const tempFilterFile = path.join(path.dirname(outputVideo), `filter_${Date.now()}.txt`);
     fs.writeFileSync(tempFilterFile, filterParts.join(';'), 'utf-8');
-    args.push('-filter_complex_script', tempFilterFile);
+    args.push('-/filter_complex', tempFilterFile);
     const hasAnyAudioOut = hasOriginalAudio || audioInputIdx !== -1 || audioClipLabels.length > 0;
 
     if (isAudioOnly) {
