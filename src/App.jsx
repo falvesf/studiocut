@@ -1584,6 +1584,11 @@ export default function App() {
         })
       });
 
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || `Erro HTTP ${response.status} ao iniciar renderização`);
+      }
+
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -1620,6 +1625,8 @@ export default function App() {
     } catch (err) {
       setIsRendering(false);
       showAlert('Erro ao comunicar com o servidor de renderização: ' + err.message);
+    } finally {
+      setIsRendering(false);
     }
   };
 

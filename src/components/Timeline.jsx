@@ -2767,7 +2767,7 @@ export default function Timeline({
                     style={{
                       left: `${leftPct}%`,
                       width: `${widthPct}%`,
-                      minWidth: '56px',
+                      minWidth: '12px',
                       top: totalLanes > 1 ? `calc(${topPct}% + 2px)` : '4px',
                       height: totalLanes > 1 ? `calc(${laneHeightPct}% - 4px)` : 'calc(100% - 8px)'
                     }}
