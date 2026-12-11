@@ -38,8 +38,9 @@ export class GoogleDriveManager {
     }
     const candidates = [
       path.join(this.defaultDataDir, 'google_oauth.json'),
+      process.resourcesPath ? path.join(process.resourcesPath, 'google_oauth.json') : null,
       path.resolve(process.cwd(), 'google_oauth.json'),
-    ];
+    ].filter(Boolean);
     for (const filePath of candidates) {
       if (!fs.existsSync(filePath)) continue;
       try {

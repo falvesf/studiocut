@@ -60,6 +60,10 @@
           "*.bin",
           "*.onnx"
         ]
+      },
+      {
+        "from": "google_oauth.json",
+        "to": "google_oauth.json"
       }
     ],
     "win": {
