@@ -493,7 +493,25 @@ export default function Timeline({
     const origStart = ac.start || 0;
     const origEnd = ac.end || ac.duration || 10;
     const origTimelineStart = ac.timelineStart || 0;
-    const maxDur = ac.duration || origEnd;
+    const mediaMatch = (mediaList || []).find(
+      m => (ac.url && m.url === ac.url) || (ac.path && m.path === ac.path)
+    );
+    let maxDur = Math.max(Number(ac.duration) || 0, Number(mediaMatch?.duration) || 0);
+    if (maxDur <= origEnd && (ac.url || ac.path)) {
+      // Allow expanding freely while probing real audio duration in background
+      maxDur = Infinity;
+      const probe = new Audio();
+      probe.preload = 'metadata';
+      probe.onloadedmetadata = () => {
+        if (Number.isFinite(probe.duration) && probe.duration > 0) {
+          maxDur = probe.duration;
+          setAudioClips(prev => prev.map(item =>
+            item.id === ac.id ? { ...item, duration: probe.duration } : item
+          ));
+        }
+      };
+      probe.src = ac.url || ac.path;
+    }
     const speed = ac.speed || 1;
 
     const contentEl = timelineContentRef.current || trackAreaRef.current;
