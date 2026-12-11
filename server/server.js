@@ -1531,6 +1531,7 @@ app.get('/api/projects', (req, res) => {
           id: parsed.id || file.replace(/\.json$/, ''),
           name: parsed.name || file.replace(/\.json$/, ''),
           updatedAt: parsed.updatedAt || fs.statSync(path.join(PROJECTS_DIR, file)).mtime.toISOString(),
+          lastOpenedAt: parsed.lastOpenedAt || null,
           duration: Number(data.duration) || 0,
           clipCount: Array.isArray(data.clips) ? data.clips.length : 0,
           targetAspect: data.targetAspect || '9:16'
@@ -1539,7 +1540,11 @@ app.get('/api/projects', (req, res) => {
         // Ignore corrupted file
       }
     }
-    projects.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+    projects.sort((a, b) => {
+      const bTime = Math.max(new Date(b.lastOpenedAt || 0).getTime() || 0, new Date(b.updatedAt || 0).getTime() || 0);
+      const aTime = Math.max(new Date(a.lastOpenedAt || 0).getTime() || 0, new Date(a.updatedAt || 0).getTime() || 0);
+      return bTime - aTime;
+    });
     res.json({ projects });
   } catch (err) {
     console.error('Erro ao listar projetos:', err);
@@ -1555,10 +1560,12 @@ app.post('/api/projects', (req, res) => {
     if (!data) {
       return res.status(400).json({ error: 'Dados do projeto ausentes.' });
     }
+    const nowIso = new Date().toISOString();
     const payload = {
       id: safeId,
       name: cleanName,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
+      lastOpenedAt: nowIso,
       data: dehydrateProjectData(data)
     };
     const filePath = path.join(PROJECTS_DIR, `${safeId}.json`);
@@ -1580,6 +1587,11 @@ app.get('/api/projects/:id', (req, res) => {
     }
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw);
+    try {
+      parsed.lastOpenedAt = new Date().toISOString();
+      fs.writeFileSync(filePath, JSON.stringify(parsed, null, 2), 'utf8');
+      googleDrive.scheduleAutoSync(getSyncDirs);
+    } catch {}
     if (parsed?.data) parsed.data = rehydrateProjectData(parsed.data);
     res.json(parsed);
   } catch (err) {

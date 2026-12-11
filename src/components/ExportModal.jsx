@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Download,
@@ -28,6 +28,9 @@ export default function ExportModal({
   const [format, setFormat] = useState('mp4');
   const [exportFilename, setExportFilename] = useState('');
   const [isSavingFile, setIsSavingFile] = useState(false);
+  const [autoSavedLabel, setAutoSavedLabel] = useState('');
+  const pendingFileHandleRef = useRef(null);
+  const lastAutoSavedUrlRef = useRef('');
 
   const VIDEO_FORMATS = [
     { id: 'mp4', label: 'MP4', desc: 'Universal' },
@@ -47,11 +50,89 @@ export default function ExportModal({
     if (isOpen) {
       const defaultName = projectName && projectName !== 'Sem título' ? projectName : '';
       setExportFilename(defaultName);
+      setAutoSavedLabel('');
       if (audioOnlyProject && !['mp3', 'wav', 'ogg', 'm4a'].includes(format)) {
         setFormat('mp3');
       }
+    } else {
+      pendingFileHandleRef.current = null;
+      lastAutoSavedUrlRef.current = '';
     }
   }, [isOpen, projectName, audioOnlyProject]);
+
+  const writeResultToHandle = async (fileHandle, url, savedName) => {
+    setIsSavingFile(true);
+    try {
+      const res = await fetch(url);
+      const writable = await fileHandle.createWritable();
+      if (res.body && res.body.pipeTo) {
+        await res.body.pipeTo(writable);
+      } else {
+        const blob = await res.blob();
+        await writable.write(blob);
+        await writable.close();
+      }
+      setAutoSavedLabel(savedName || fileHandle.name || 'Arquivo salvo');
+    } finally {
+      setIsSavingFile(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen || !renderedResult?.url) return;
+    if (lastAutoSavedUrlRef.current === renderedResult.url) return;
+    lastAutoSavedUrlRef.current = renderedResult.url;
+
+    const handle = pendingFileHandleRef.current;
+    pendingFileHandleRef.current = null;
+    if (handle) {
+      writeResultToHandle(handle, renderedResult.url, handle.name).catch(() => {});
+    } else if (typeof window.showSaveFilePicker !== 'function') {
+      const a = document.createElement('a');
+      a.href = renderedResult.url;
+      a.download = renderedResult.filename || `StudioCut_Export.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+  }, [isOpen, renderedResult?.url]);
+
+  const handleStartWithSavePrompt = async () => {
+    const baseName = exportFilename.trim() || (projectName && projectName !== 'Sem título' ? projectName : 'StudioCut_Export');
+    const suggestedName = baseName.toLowerCase().endsWith(`.${format}`) ? baseName : `${baseName}.${format}`;
+    const mimeMap = {
+      mp4: 'video/mp4',
+      mkv: 'video/x-matroska',
+      mov: 'video/quicktime',
+      webm: 'video/webm',
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav',
+      ogg: 'audio/ogg',
+      m4a: 'audio/mp4'
+    };
+
+    pendingFileHandleRef.current = null;
+    setAutoSavedLabel('');
+    let chosenName = exportFilename.trim();
+
+    if (typeof window.showSaveFilePicker === 'function') {
+      try {
+        const fileHandle = await window.showSaveFilePicker({
+          suggestedName,
+          types: [{ description: `Arquivo ${format.toUpperCase()}`, accept: { [mimeMap[format] || 'application/octet-stream']: [`.${format}`] } }]
+        });
+        pendingFileHandleRef.current = fileHandle;
+        if (fileHandle?.name) {
+          chosenName = fileHandle.name.replace(new RegExp(`\\.${format}$`, 'i'), '');
+          setExportFilename(chosenName);
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    onStartRender({ resolution, useNvenc: useHardware, format, filename: chosenName });
+  };
 
   const handleSaveToDisk = async () => {
     if (!renderedResult?.url) return;
@@ -193,7 +274,14 @@ export default function ExportModal({
                 </div>
               )}
 
-              <div className="flex gap-2 pt-2">
+              <div className="flex flex-col gap-2 pt-2">
+                {autoSavedLabel && (
+                  <div className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-1.5 flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Salvo automaticamente como <strong>{autoSavedLabel}</strong></span>
+                  </div>
+                )}
+                <div className="flex gap-2">
                 <button
                   type="button"
                   disabled={isSavingFile}
@@ -201,7 +289,7 @@ export default function ExportModal({
                   className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 text-white font-bold text-center flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 cursor-pointer disabled:opacity-60"
                 >
                   <FolderOpen className="w-4 h-4" />
-                  <span>{isSavingFile ? 'Salvando arquivo...' : 'Salvar Arquivo em...'}</span>
+                  <span>{isSavingFile ? 'Salvando arquivo...' : (autoSavedLabel ? 'Salvar Cópia em...' : 'Salvar Arquivo em...')}</span>
                 </button>
 
                 <button
@@ -219,6 +307,7 @@ export default function ExportModal({
                 >
                   Voltar ao Editor
                 </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -341,7 +430,7 @@ export default function ExportModal({
 
               <div className="pt-2">
                 <button
-                  onClick={() => onStartRender({ resolution, useNvenc: useHardware, format, filename: exportFilename.trim() })}
+                  onClick={handleStartWithSavePrompt}
                   className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white font-bold text-sm shadow-xl shadow-indigo-600/30 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4 text-cyan-200" />
