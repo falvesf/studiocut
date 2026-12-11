@@ -1876,6 +1876,28 @@ export function executeRender({
       currentATarget = 'aorig';
     }
 
+    // Precompute Auto-Ducking expression (timeline time `t`) to apply ONLY to background music BEFORE mixing with speech
+    const duckVal = Number(autoDucking) || 0;
+    let duckExpr = '';
+    if (duckVal > 0 && duckVal < 1 && !muteOriginal) {
+      const speechTerms = [];
+      let tCursor = 0;
+      activeClips.forEach((c) => {
+        const sDur = (c.end - c.start) / (c.speed || 1.0);
+        const cStart = c.timelineStart !== undefined ? c.timelineStart : tCursor;
+        const cEnd = cStart + sDur;
+        tCursor = cEnd;
+        const isImg = isImageFile(c.videoPath || inputVideo);
+        const hasSp = !isImg && !mutedTrackIds.has(c.trackId) && !c.muted && !c.audioExtracted;
+        if (hasSp) {
+          speechTerms.push(`between(t,${cStart.toFixed(2)},${cEnd.toFixed(2)})`);
+        }
+      });
+      if (speechTerms.length > 0) {
+        duckExpr = `if(gt(${speechTerms.join('+')},0),${duckVal},1)`;
+      }
+    }
+
     // Independent Audio Clips Pipeline
     const audioClipLabels = [];
     activeAudioClips.forEach((ac, idx) => {
@@ -1907,6 +1929,7 @@ export function executeRender({
         chain.push(`afade=t=out:st=${(aDurOut - ac.fadeOut).toFixed(3)}:d=${ac.fadeOut}`);
       }
       if (aDelayMs > 0) chain.push(`adelay=${aDelayMs}|${aDelayMs}`);
+      if (duckExpr) chain.push(`volume='${duckExpr}':eval=frame`);
 
       const lbl = `[aclip${idx}]`;
       filterParts.push(`[${inIdx}:a]${chain.join(',')}${lbl}`);
@@ -1925,40 +1948,14 @@ export function executeRender({
         currentATarget = 'finala';
       }
     } else if (audioInputIdx !== -1 && hasOriginalAudio) {
-      filterParts.push(`[${audioInputIdx}:a]volume=${audioVolume}[abgm]`);
+      const duckPart = duckExpr ? `,volume='${duckExpr}':eval=frame` : '';
+      filterParts.push(`[${audioInputIdx}:a]volume=${audioVolume}${duckPart}[abgm]`);
       filterParts.push(`[${currentATarget}][abgm]amix=inputs=2:duration=first[finala]`);
       currentATarget = 'finala';
     } else if (audioInputIdx !== -1 && !hasOriginalAudio) {
-      filterParts.push(`[${audioInputIdx}:a]volume=${audioVolume}[finala]`);
+      const duckPart = duckExpr ? `,volume='${duckExpr}':eval=frame` : '';
+      filterParts.push(`[${audioInputIdx}:a]volume=${audioVolume}${duckPart}[finala]`);
       currentATarget = 'finala';
-    }
-
-    // Apply Auto-Ducking on background audio mix when speech video clips are active
-    const duckVal = Number(autoDucking) || 0;
-    if (duckVal > 0 && duckVal < 1 && !muteOriginal) {
-      const speechTerms = [];
-      let tCursor = 0;
-      activeClips.forEach((c) => {
-        const sDur = (c.end - c.start) / (c.speed || 1.0);
-        const cStart = c.timelineStart !== undefined ? c.timelineStart : tCursor;
-        const cEnd = cStart + sDur;
-        tCursor = cEnd;
-        const isImg = isImageFile(c.videoPath || inputVideo);
-        const hasSp = !isImg && !mutedTrackIds.has(c.trackId) && !c.muted && !c.audioExtracted;
-        if (hasSp) {
-          speechTerms.push(`between(t,${cStart.toFixed(2)},${cEnd.toFixed(2)})`);
-        }
-      });
-      if (speechTerms.length > 0 && (audioClipLabels.length > 0 || audioInputIdx !== -1)) {
-        const duckExpr = `if(gt(${speechTerms.join('+')},0),${duckVal},1)`;
-        if (audioClipLabels.length > 0 && hasOriginalAudio) {
-          // Re-duck only the music mix? Since audioClipLabels already mixed with currentATarget,
-          // apply ducking to currentATarget if audioInputIdx was used, or keep clean.
-        } else if (audioClipLabels.length > 0 || audioInputIdx !== -1) {
-          filterParts.push(`[${currentATarget}]volume='${duckExpr}':eval=frame[finaladuck]`);
-          currentATarget = 'finaladuck';
-        }
-      }
     }
 
     const fmt = String(outputFormat || 'mp4').toLowerCase();
