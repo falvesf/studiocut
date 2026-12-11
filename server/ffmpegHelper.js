@@ -1075,7 +1075,8 @@ function appendClipAnimationFilters(filterParts, c, scaledDur, w, h, idx, srcLab
     postFilters.push(`fade=t=out:st=${outS}:d=${outD}`);
   }
   if (projectHasXfade) {
-    postFilters.push('fps=30,settb=AVTB');
+    const exactFrames = Math.max(3, Math.round(scaledDur * 30));
+    postFilters.push(`tpad=stop_mode=clone:stop_duration=0.2,fps=30,trim=start_frame=0:end_frame=${exactFrames},setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p`);
   }
 
   filterParts.push(`[${cur}]${postFilters.length > 0 ? postFilters.join(',') : 'null'}[${outLabel}]`);
@@ -1149,6 +1150,7 @@ export function executeRender({
   totalDuration = 0,
   useNvenc = true,
   outputFormat = 'mp4',
+  _isSegmentRender = false,
   onProgress = () => {}
 }) {
   return new Promise(async (resolve, reject) => {
@@ -1275,15 +1277,129 @@ export function executeRender({
     const baseTrackClips = allVideoClips
       .filter(c => (c.trackId || baseTrackId) === baseTrackId)
       .sort((a, b) => (Number(a.timelineStart) || 0) - (Number(b.timelineStart) || 0));
-    const activeClips = (baseTrackClips.length > 0 ? baseTrackClips : [...allVideoClips])
+    let activeClips = (baseTrackClips.length > 0 ? baseTrackClips : [...allVideoClips])
       .sort((a, b) => (Number(a.timelineStart) || 0) - (Number(b.timelineStart) || 0));
+    const origActiveClipsForDucking = activeClips;
     const overlayVideoClips = baseTrackClips.length > 0
       ? allVideoClips.filter(c => (c.trackId || baseTrackId) !== baseTrackId)
       : [];
 
+    const tempSegmentFiles = [];
+    let progressMapper = onProgress;
+
+    // For multi-clip timelines (> 4 clips), render base track in small independent segments
+    // (splitting at 'none' transitions) and concat losslessly so FFmpeg never drops frames or deadlocks.
+    const VALID_SEG_XFADES = new Set([
+      'fade', 'fadeblack', 'fadewhite', 'dissolve',
+      'slideleft', 'slideright', 'slideup', 'slidedown', 'smoothleft', 'smoothright',
+      'wipeleft', 'wiperight', 'wipeup', 'wipedown', 'horzopen', 'vertopen',
+      'circleopen', 'circleclose', 'zoomin', 'radial', 'pixelize', 'diagtl'
+    ]);
+    if (activeClips.length > 4 && !_isSegmentRender) {
+      const segments = [];
+      let curSeg = [];
+      for (let i = 0; i < activeClips.length; i++) {
+        const cl = activeClips[i];
+        curSeg.push(cl);
+        const dur = (cl.end - cl.start) / (cl.speed || 1.0);
+        const nextCl = activeClips[i + 1];
+        const nextDur = nextCl ? (nextCl.end - nextCl.start) / (nextCl.speed || 1.0) : 0;
+        const hasTrans = nextCl && VALID_SEG_XFADES.has(cl.transitionToNext) && Math.min(dur, nextDur) > 0.3;
+        if (!hasTrans || curSeg.length >= 8) {
+          segments.push(curSeg);
+          curSeg = [];
+        }
+      }
+      if (curSeg.length > 0) segments.push(curSeg);
+
+      if (segments.length > 1) {
+        const segDir = path.dirname(outputVideo);
+        const segToken = Date.now();
+        const segPaths = [];
+
+        for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+          const seg = segments[sIdx];
+          const segPath = path.join(segDir, `_seg_${segToken}_${sIdx}.mp4`);
+          tempSegmentFiles.push(segPath);
+          await executeRender({
+            inputVideo: seg[0]?.videoPath || inputVideo,
+            _isSegmentRender: true,
+            clips: seg,
+            tracks: tracks.filter(t => (t.id || 'track_1') === baseTrackId),
+            targetAspect,
+            customAspectSize,
+            enhancement,
+            verticalAspect,
+            resolution,
+            useNvenc,
+            audioClips: [],
+            audioTrack: null,
+            subtitles: [],
+            backgroundLayer: null,
+            logoOverlay: null,
+            transitions: { fadeIn: 0, fadeOut: 0 },
+            autoDucking: 0,
+            muteOriginal: false,
+            originalVolume: 1.0,
+            audioFadeIn: 0,
+            audioFadeOut: 0,
+            outputFormat: 'mp4',
+            outputVideo: segPath,
+            onProgress: (p) => {
+              const pct = Math.min(59, Math.round(((sIdx + (p.percent || 0) / 100) / segments.length) * 60));
+              onProgress({ percent: pct });
+            }
+          });
+          segPaths.push(segPath);
+        }
+
+        const concatListPath = path.join(segDir, `_seglist_${segToken}.txt`);
+        const baseMergedPath = path.join(segDir, `_segmerged_${segToken}.mp4`);
+        tempSegmentFiles.push(concatListPath, baseMergedPath);
+        fs.writeFileSync(
+          concatListPath,
+          segPaths.map(p => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'),
+          'utf-8'
+        );
+
+        await new Promise((resConcat, rejConcat) => {
+          const cp = spawn(getFFmpegPath(), ['-y', '-f', 'concat', '-safe', '0', '-i', concatListPath, '-c', 'copy', baseMergedPath]);
+          let cErr = '';
+          cp.stderr.on('data', d => { cErr += d.toString(); });
+          cp.on('error', rejConcat);
+          cp.on('close', code => code === 0 ? resConcat() : rejConcat(new Error(`Concat segmentos falhou (${code}): ${cErr.slice(-300)}`)));
+        });
+
+        const mergedInfo = await probeMedia(baseMergedPath);
+        const mergedDur = mergedInfo.duration > 0 ? mergedInfo.duration : baseTrackDuration;
+        activeClips = [{
+          id: `merged_base_${segToken}`,
+          trackId: baseTrackId,
+          clipType: 'video',
+          start: 0,
+          end: mergedDur,
+          timelineStart: 0,
+          videoPath: baseMergedPath,
+          transitionToNext: 'none',
+          speed: 1.0,
+          scale: 100,
+          posX: 0,
+          posY: 0,
+          fadeIn: 0,
+          fadeOut: 0,
+          volume: 1.0,
+          muted: false
+        }];
+        progressMapper = (p) => {
+          const pct = Math.min(99, 60 + Math.round((p.percent || 0) * 0.4));
+          onProgress({ ...p, percent: pct });
+        };
+      }
+    }
+
     // Collect all unique video inputs
     const uniqueVideos = [];
-    allVideoClips.forEach(c => {
+    [...activeClips, ...overlayVideoClips].forEach(c => {
       const v = c.videoPath || inputVideo;
       if (!uniqueVideos.includes(v)) uniqueVideos.push(v);
     });
@@ -1537,7 +1653,10 @@ export function executeRender({
         filterParts.push(`[${fgSub}_in]${fgChain}[${fgSub}]`);
 
         const hasClipAnim = (c.animIn && c.animIn !== 'none') || (c.animOut && c.animOut !== 'none');
-        const xfadeSync = (!hasClipAnim && projectHasXfade) ? ',fps=30,settb=AVTB,format=yuv420p' : '';
+        const exactFrames = Math.max(3, Math.round(scaledDur * 30));
+        const xfadeSync = (!hasClipAnim && projectHasXfade)
+          ? `,tpad=stop_mode=clone:stop_duration=0.2,fps=30,trim=start_frame=0:end_frame=${exactFrames},setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p`
+          : '';
         const vTargetLbl = hasClipAnim ? `preanim_${idx}` : vLabel;
         filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'${xfadeSync}[${vTargetLbl}]`);
         if (hasClipAnim) {
@@ -1619,7 +1738,8 @@ export function executeRender({
       ]);
       const hasAnyXfade = activeClips.length > 1 && activeClips.slice(0, -1).some(cl => VALID_XFADES.has(cl.transitionToNext));
       if (hasAnyXfade) {
-        vFilters += `,fps=30,settb=AVTB,format=yuv420p`;
+        const exactFrames = Math.max(3, Math.round(scaledDur * 30));
+        vFilters += `,tpad=stop_mode=clone:stop_duration=0.2,fps=30,trim=start_frame=0:end_frame=${exactFrames},setpts=PTS-STARTPTS,settb=AVTB,format=yuv420p`;
       }
 
       // Per-Clip Audio Volume & Track Mute (supports Keyframes)
@@ -1659,15 +1779,16 @@ export function executeRender({
     const useXfadeChain = activeClips.length > 1 && activeClips.slice(0, -1).some(cl => VALID_XFADES_CHAIN.has(cl.transitionToNext));
 
     if (useXfadeChain) {
+      const getExactDur = (cl) => Math.max(3, Math.round(((cl.end - cl.start) / (cl.speed || 1.0)) * 30)) / 30;
       let curV = clipLabelsV[0].replace(/^\[|\]$/g, '');
       let curA = clipLabelsA[0].replace(/^\[|\]$/g, '');
-      let accDur = (activeClips[0].end - activeClips[0].start) / (activeClips[0].speed || 1.0);
+      let accDur = getExactDur(activeClips[0]);
 
       for (let i = 1; i < activeClips.length; i++) {
         const prevClip = activeClips[i - 1];
         const currClip = activeClips[i];
-        const prevDur = (prevClip.end - prevClip.start) / (prevClip.speed || 1.0);
-        const currDur = (currClip.end - currClip.start) / (currClip.speed || 1.0);
+        const prevDur = getExactDur(prevClip);
+        const currDur = getExactDur(currClip);
         const vNextIn = clipLabelsV[i].replace(/^\[|\]$/g, '');
         const aNextIn = clipLabelsA[i].replace(/^\[|\]$/g, '');
         const isLast = i === activeClips.length - 1;
@@ -1678,13 +1799,13 @@ export function executeRender({
         if (VALID_XFADES_CHAIN.has(trType) && Math.min(prevDur, currDur) > 0.3) {
           const requestedDur = Number(prevClip.transitionDuration) || 0.5;
           const maxAllowedDur = Math.max(0.2, Math.min(prevDur, currDur) * 0.8);
-          const d = Math.min(requestedDur, maxAllowedDur);
+          const d = Math.max(0.2, Math.round(Math.min(requestedDur, maxAllowedDur) * 30) / 30);
           const offset = Math.max(0, accDur - d);
-          filterParts.push(`[${curV}][${vNextIn}]xfade=transition=${trType}:duration=${d.toFixed(3)}:offset=${offset.toFixed(3)}[${outV}]`);
+          filterParts.push(`[${curV}][${vNextIn}]xfade=transition=${trType}:duration=${d.toFixed(3)}:offset=${offset.toFixed(3)},settb=AVTB,setpts=N/(30*TB)[${outV}]`);
           filterParts.push(`[${curA}][${aNextIn}]acrossfade=d=${d.toFixed(3)}:c1=tri:c2=tri[${outA}]`);
           accDur = accDur + currDur - d;
         } else {
-          filterParts.push(`[${curV}][${vNextIn}]concat=n=2:v=1:a=0[${outV}]`);
+          filterParts.push(`[${curV}][${vNextIn}]concat=n=2:v=1:a=0,fps=30,settb=AVTB,format=yuv420p[${outV}]`);
           filterParts.push(`[${curA}][${aNextIn}]concat=n=2:v=0:a=1[${outA}]`);
           accDur = accDur + currDur;
         }
@@ -1921,7 +2042,7 @@ export function executeRender({
     if (duckVal > 0 && duckVal < 1 && !muteOriginal) {
       const speechTerms = [];
       let tCursor = 0;
-      activeClips.forEach((c) => {
+      origActiveClipsForDucking.forEach((c) => {
         const sDur = (c.end - c.start) / (c.speed || 1.0);
         const cStart = c.timelineStart !== undefined ? c.timelineStart : tCursor;
         const cEnd = cStart + sDur;
@@ -2001,7 +2122,8 @@ export function executeRender({
     const fmt = String(outputFormat || 'mp4').toLowerCase();
     const isAudioOnly = ['mp3', 'wav', 'ogg', 'm4a'].includes(fmt);
     if (!isAudioOnly) {
-      filterParts.push(`[${currentVTarget}]scale=trunc(iw/2)*2:trunc(ih/2)*2[vEvenOut]`);
+      const segNorm = _isSegmentRender ? ',fps=30,format=yuv420p' : '';
+      filterParts.push(`[${currentVTarget}]scale=trunc(iw/2)*2:trunc(ih/2)*2${segNorm}[vEvenOut]`);
       currentVTarget = 'vEvenOut';
     }
 
@@ -2056,31 +2178,38 @@ export function executeRender({
     }
 
     args.push('-t', String(effectiveDuration));
+    if (_isSegmentRender) {
+      args.push('-video_track_timescale', '90000');
+    }
     if (fmt === 'mp4' || fmt === 'mov' || fmt === 'm4a') {
       args.push('-movflags', '+faststart');
     }
     args.push(outputVideo);
 
+    const cleanupTempFiles = () => {
+      if (tempAssFile && fs.existsSync(tempAssFile)) {
+        try { fs.unlinkSync(tempAssFile); } catch {}
+      }
+      if (tempFilterFile && fs.existsSync(tempFilterFile)) {
+        try { fs.unlinkSync(tempFilterFile); } catch {}
+      }
+      tempSegmentFiles.forEach(f => {
+        if (f && fs.existsSync(f)) {
+          try { fs.unlinkSync(f); } catch {}
+        }
+      });
+    };
+
     let ffmpegProc;
     try {
       ffmpegProc = spawn(getFFmpegPath(), args);
     } catch (spawnErr) {
-      if (tempAssFile && fs.existsSync(tempAssFile)) {
-        try { fs.unlinkSync(tempAssFile); } catch {}
-      }
-      if (tempFilterFile && fs.existsSync(tempFilterFile)) {
-        try { fs.unlinkSync(tempFilterFile); } catch {}
-      }
+      cleanupTempFiles();
       return reject(spawnErr);
     }
 
     ffmpegProc.on('error', (procErr) => {
-      if (tempAssFile && fs.existsSync(tempAssFile)) {
-        try { fs.unlinkSync(tempAssFile); } catch {}
-      }
-      if (tempFilterFile && fs.existsSync(tempFilterFile)) {
-        try { fs.unlinkSync(tempFilterFile); } catch {}
-      }
+      cleanupTempFiles();
       reject(procErr);
     });
 
@@ -2098,17 +2227,12 @@ export function executeRender({
         const secs = parseFloat(match[3]);
         const currentTime = hours * 3600 + mins * 60 + secs;
         const percent = Math.min(99, Math.round((currentTime / effectiveDuration) * 100));
-        onProgress({ percent, currentTime, totalDuration: effectiveDuration });
+        progressMapper({ percent, currentTime, totalDuration: effectiveDuration });
       }
     });
 
     ffmpegProc.on('close', code => {
-      if (tempAssFile && fs.existsSync(tempAssFile)) {
-        try { fs.unlinkSync(tempAssFile); } catch {}
-      }
-      if (tempFilterFile && fs.existsSync(tempFilterFile)) {
-        try { fs.unlinkSync(tempFilterFile); } catch {}
-      }
+      cleanupTempFiles();
 
       if (code === 0) {
         onProgress({ percent: 100, currentTime: effectiveDuration, totalDuration: effectiveDuration });
