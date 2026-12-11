@@ -8,7 +8,9 @@
     "server": "node server/server.js",
     "build": "vite build",
     "electron:start": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win"
+    "dist:win": "npm run build && electron-builder --win",
+    "publish:drive": "node scripts/publishToDrive.js",
+    "dist:publish": "npm run dist:win && node scripts/publishToDrive.js"
   },
   "keywords": [],
   "author": "",
