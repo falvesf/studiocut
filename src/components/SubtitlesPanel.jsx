@@ -268,10 +268,11 @@ export default function SubtitlesPanel({
   };
 
   const addManualSubtitle = () => {
+    const start = Math.max(0, Number(currentTime) || 0);
     const newSub = {
       id: Date.now(),
-      start: currentTime,
-      end: currentTime + 2.5,
+      start,
+      end: start + 4.0,
       text: 'Novo Texto'
     };
     setSubtitles(prev => [...prev, newSub].sort((a, b) => a.start - b.start));

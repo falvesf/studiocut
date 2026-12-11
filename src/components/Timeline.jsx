@@ -1345,7 +1345,7 @@ export default function Timeline({
     const newSub = {
       id: Date.now(),
       start,
-      end: start + 2.5,
+      end: start + 4.0,
       text: 'Novo Texto'
     };
     setSubtitles(prev => [...prev, newSub].sort((a, b) => a.start - b.start));
@@ -1370,7 +1370,7 @@ export default function Timeline({
     const contentEl = timelineContentRef.current || trackAreaRef.current;
     const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
     const pxPerSec = rect.width / timelineViewDuration;
-    const snapThresholdSec = 10 / Math.max(1, pxPerSec);
+    const snapThresholdSec = Math.min(0.6, 8 / Math.max(1, pxPerSec));
     const snapTargets = getSnapPoints(sub.id);
 
     const onPointerMove = (moveEvent) => {
@@ -1418,7 +1418,7 @@ export default function Timeline({
     const contentEl = timelineContentRef.current || trackAreaRef.current;
     const rect = contentEl ? contentEl.getBoundingClientRect() : { width: 1000 };
     const pxPerSec = rect.width / timelineViewDuration;
-    const snapThresholdSec = 10 / Math.max(1, pxPerSec);
+    const snapThresholdSec = Math.min(0.6, 8 / Math.max(1, pxPerSec));
     const snapTargets = getSnapPoints(sub.id);
     const scrollEl = trackAreaRef.current;
     const startScrollLeft = scrollEl ? scrollEl.scrollLeft : 0;
@@ -1437,7 +1437,7 @@ export default function Timeline({
       if (edge === 'left') {
         nextVal = Math.max(0, Math.min(origEnd - 0.2, origStart + deltaTime));
         for (const t of snapTargets) {
-          if (Math.abs(nextVal - t) <= snapThresholdSec) {
+          if (t <= origEnd - 0.5 && Math.abs(nextVal - t) <= snapThresholdSec) {
             nextVal = Math.min(origEnd - 0.2, t);
             guide = t;
             break;
@@ -1446,7 +1446,7 @@ export default function Timeline({
       } else {
         nextVal = Math.max(origStart + 0.2, origEnd + deltaTime);
         for (const t of snapTargets) {
-          if (Math.abs(nextVal - t) <= snapThresholdSec) {
+          if (t >= origStart + 0.5 && Math.abs(nextVal - t) <= snapThresholdSec) {
             nextVal = Math.max(origStart + 0.2, t);
             guide = t;
             break;
@@ -2767,7 +2767,7 @@ export default function Timeline({
                     style={{
                       left: `${leftPct}%`,
                       width: `${widthPct}%`,
-                      minWidth: '18px',
+                      minWidth: '56px',
                       top: totalLanes > 1 ? `calc(${topPct}% + 2px)` : '4px',
                       height: totalLanes > 1 ? `calc(${laneHeightPct}% - 4px)` : 'calc(100% - 8px)'
                     }}
@@ -2781,7 +2781,7 @@ export default function Timeline({
                     {/* Left trim handle */}
                     <div
                       onPointerDown={(e) => handleSubtitleTrimStart(e, sub, 'left')}
-                      className="w-1.5 h-full bg-purple-300/30 hover:bg-purple-300 cursor-ew-resize shrink-0"
+                      className="w-2 h-full bg-purple-300/35 hover:bg-purple-300 cursor-ew-resize shrink-0"
                     />
                     <div className="flex-1 px-1.5 flex items-center justify-between gap-1 min-w-0">
                       <span className="text-[10px] font-bold text-purple-100 truncate">
@@ -2794,7 +2794,7 @@ export default function Timeline({
                     {/* Right trim handle */}
                     <div
                       onPointerDown={(e) => handleSubtitleTrimStart(e, sub, 'right')}
-                      className="w-1.5 h-full bg-purple-300/30 hover:bg-purple-300 cursor-ew-resize shrink-0"
+                      className="w-2 h-full bg-purple-300/35 hover:bg-purple-300 cursor-ew-resize shrink-0"
                     />
                   </div>
                 );
