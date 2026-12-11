@@ -7,6 +7,7 @@ import os from 'os';
 import crypto from 'crypto';
 import { exec, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
+import { GoogleDriveManager } from './googleDriveSync.js';
 import {
   probeMedia,
   transcribeWhisper,
@@ -93,7 +94,18 @@ try {
     }
   }
 } catch {}
+const googleDrive = new GoogleDriveManager(DEFAULT_DATA_DIR);
+const startupGoogleAccount = googleDrive.getActiveAccount();
+if (startupGoogleAccount?.workspaceDir) {
+  initialWorkspaceDir = path.resolve(startupGoogleAccount.workspaceDir);
+}
 applyWorkspaceDir(initialWorkspaceDir);
+
+const getSyncDirs = () => ({
+  projectsDir: PROJECTS_DIR,
+  uploadsDir: UPLOADS_DIR,
+  elementsDir: ELEMENTS_DIR,
+});
 
 const RESOURCES_WHISPER_MODEL = process.resourcesPath
   ? path.join(process.resourcesPath, 'models', 'ggml-base.bin')
@@ -649,6 +661,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
 
     mediaIndex[fileHash] = resultPayload;
     saveMediaIndex(mediaIndex);
+    googleDrive.scheduleAutoSync(getSyncDirs);
 
     sendUploadProgress(uploadId, {
       stage: 'done',
@@ -1275,6 +1288,7 @@ app.post('/api/stock/import', async (req, res) => {
 
     mediaIndex[fileHash] = resultPayload;
     saveMediaIndex(mediaIndex);
+    googleDrive.scheduleAutoSync(getSyncDirs);
     res.json(resultPayload);
   } catch (err) {
     console.error('[Stock Import] Erro:', err);
@@ -1547,6 +1561,7 @@ app.post('/api/projects', (req, res) => {
     };
     const filePath = path.join(PROJECTS_DIR, `${safeId}.json`);
     fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8');
+    googleDrive.scheduleAutoSync(getSyncDirs);
     res.json({ ok: true, id: safeId, name: cleanName, updatedAt: payload.updatedAt });
   } catch (err) {
     console.error('Erro ao salvar projeto:', err);
@@ -1603,6 +1618,7 @@ app.post('/api/elements/save', (req, res) => {
       : `${safeName}_${Date.now()}.png`;
     const filePath = path.join(ELEMENTS_DIR, filename);
     fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
+    googleDrive.scheduleAutoSync(getSyncDirs);
     res.json({
       success: true,
       filename,
@@ -1611,6 +1627,113 @@ app.post('/api/elements/save', (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================
+// GOOGLE ACCOUNT & GOOGLE DRIVE SYNC ENDPOINTS
+// ============================================================
+
+app.get('/api/google-auth/status', (req, res) => {
+  res.json(googleDrive.getPublicStatus());
+});
+
+app.post('/api/google-auth/config', (req, res) => {
+  try {
+    const { clientId, clientSecret } = req.body || {};
+    googleDrive.saveClientCredentials(clientId, clientSecret);
+    res.json({ ok: true, ...googleDrive.getPublicStatus() });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/google-auth/login', (req, res) => {
+  try {
+    const authUrl = googleDrive.createAuthUrl();
+    if (process.platform === 'win32') {
+      exec(`start "" "${authUrl}"`);
+    } else if (process.platform === 'darwin') {
+      exec(`open "${authUrl}"`);
+    } else {
+      exec(`xdg-open "${authUrl}"`);
+    }
+    res.json({ ok: true, authUrl });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/google-auth/callback', async (req, res) => {
+  try {
+    const account = await googleDrive.handleOAuthCallback(req.query || {});
+    applyWorkspaceDir(account.workspaceDir);
+    // Trigger initial background sync for this Google account
+    googleDrive.syncNow(getSyncDirs).catch((err) => {
+      console.warn('[GoogleAuth] Sincronização inicial falhou:', err.message);
+    });
+    res.send(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>StudioCut - Login Google</title></head>
+<body style="background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+  <div style="text-align:center;background:#1e293b;padding:32px 40px;border-radius:16px;border:1px solid #334155;max-width:420px;">
+    <h2 style="margin:0 0 12px;color:#34d399;">Conta Google conectada!</h2>
+    <p style="margin:0 0 8px;color:#cbd5e1;">Conectado como <strong>${account.email}</strong></p>
+    <p style="margin:0;font-size:13px;color:#94a3b8;">Você já pode fechar esta aba e voltar para o StudioCut.</p>
+  </div>
+</body>
+</html>`);
+  } catch (err) {
+    res.status(400).send(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>StudioCut - Erro no Login</title></head>
+<body style="background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+  <div style="text-align:center;background:#1e293b;padding:32px 40px;border-radius:16px;border:1px solid #7f1d1d;max-width:440px;">
+    <h2 style="margin:0 0 12px;color:#f87171;">Não foi possível conectar</h2>
+    <p style="margin:0;color:#fca5a5;">${err.message}</p>
+  </div>
+</body>
+</html>`);
+  }
+});
+
+app.post('/api/google-auth/switch', (req, res) => {
+  try {
+    const { accountId } = req.body || {};
+    const account = googleDrive.switchAccount(accountId);
+    applyWorkspaceDir(account.workspaceDir);
+    googleDrive.syncNow(getSyncDirs).catch(() => {});
+    res.json({ ok: true, ...googleDrive.getPublicStatus() });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/google-auth/logout', (req, res) => {
+  try {
+    const { accountId = null, remove = false } = req.body || {};
+    googleDrive.logout(accountId, !!remove);
+    let fallbackDir = DEFAULT_DATA_DIR;
+    try {
+      if (fs.existsSync(WORKSPACE_CONFIG_FILE)) {
+        const cfg = JSON.parse(fs.readFileSync(WORKSPACE_CONFIG_FILE, 'utf8'));
+        if (cfg?.workspaceDir) fallbackDir = path.resolve(cfg.workspaceDir);
+      }
+    } catch {}
+    const nextActive = googleDrive.getActiveAccount();
+    applyWorkspaceDir(nextActive?.workspaceDir || fallbackDir);
+    res.json({ ok: true, ...googleDrive.getPublicStatus() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/google-auth/sync', async (req, res) => {
+  try {
+    const syncStatus = await googleDrive.syncNow(getSyncDirs);
+    res.json({ ok: true, syncStatus });
+  } catch (err) {
+    res.status(500).json({ error: err.message, syncStatus: googleDrive.syncStatus });
   }
 });
 

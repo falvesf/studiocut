@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, FolderOpen, Trash2, FilePlus2, Clock, Film, CheckCircle2, AlertCircle, Cloud, HardDrive } from 'lucide-react';
+import { X, Save, FolderOpen, Trash2, FilePlus2, Clock, Film, CheckCircle2, AlertCircle, Cloud, HardDrive, RefreshCw, LogIn, LogOut, User } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
 
 export default function ProjectModal({
@@ -23,6 +23,24 @@ export default function ProjectModal({
   const [migrateExisting, setMigrateExisting] = useState(true);
   const [isApplyingWorkspace, setIsApplyingWorkspace] = useState(false);
   const [showCloudConfig, setShowCloudConfig] = useState(false);
+  const [googleStatus, setGoogleStatus] = useState(null);
+  const [isLoggingInGoogle, setIsLoggingInGoogle] = useState(false);
+  const [isSyncingDrive, setIsSyncingDrive] = useState(false);
+  const [showOAuthSetup, setShowOAuthSetup] = useState(false);
+  const [oauthClientId, setOauthClientId] = useState('');
+  const [oauthClientSecret, setOauthClientSecret] = useState('');
+
+  const fetchGoogleStatus = async () => {
+    try {
+      const res = await fetch('/api/google-auth/status');
+      if (res.ok) {
+        const data = await res.json();
+        setGoogleStatus(data);
+        return data;
+      }
+    } catch {}
+    return null;
+  };
 
   const fetchWorkspace = async () => {
     try {
@@ -56,8 +74,28 @@ export default function ProjectModal({
       setFeedback(null);
       fetchProjects();
       fetchWorkspace();
+      fetchGoogleStatus();
     }
   }, [isOpen, currentProjectName]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const shouldPoll = isLoggingInGoogle || googleStatus?.syncStatus?.syncing;
+    if (!shouldPoll) return;
+    const timer = setInterval(async () => {
+      const data = await fetchGoogleStatus();
+      if (isLoggingInGoogle && data?.loggedIn) {
+        setIsLoggingInGoogle(false);
+        await fetchWorkspace();
+        await fetchProjects();
+        setFeedback({ type: 'success', text: `Conectado como ${data.activeAccount?.email}!` });
+      }
+      if (!data?.syncStatus?.syncing && googleStatus?.syncStatus?.syncing) {
+        await fetchProjects();
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [isOpen, isLoggingInGoogle, googleStatus?.syncStatus?.syncing]);
 
   if (!isOpen) return null;
 
@@ -131,6 +169,106 @@ export default function ProjectModal({
     }
     onNewProject();
     onClose();
+  };
+
+  const handleSaveOAuthConfig = async (e) => {
+    e.preventDefault();
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/google-auth/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: oauthClientId, clientSecret: oauthClientSecret })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'Falha ao salvar credenciais OAuth.' });
+        return;
+      }
+      setShowOAuthSetup(false);
+      setOauthClientId('');
+      setOauthClientSecret('');
+      await fetchGoogleStatus();
+      setFeedback({ type: 'success', text: 'Credenciais Google OAuth salvas localmente com segurança!' });
+    } catch (err) {
+      setFeedback({ type: 'error', text: 'Erro ao salvar credenciais: ' + err.message });
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setFeedback(null);
+    setIsLoggingInGoogle(true);
+    try {
+      const res = await fetch('/api/google-auth/login', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        setIsLoggingInGoogle(false);
+        setFeedback({ type: 'error', text: data.error || 'Falha ao iniciar login Google.' });
+        return;
+      }
+      setFeedback({ type: 'success', text: 'Autorize sua conta Google no navegador que acabou de abrir...' });
+    } catch (err) {
+      setIsLoggingInGoogle(false);
+      setFeedback({ type: 'error', text: 'Erro ao iniciar login Google: ' + err.message });
+    }
+  };
+
+  const handleGoogleSync = async () => {
+    setIsSyncingDrive(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/google-auth/sync', { method: 'POST' });
+      const data = await res.json();
+      await fetchGoogleStatus();
+      await fetchProjects();
+      if (res.ok) {
+        setFeedback({ type: 'success', text: data.syncStatus?.detail || 'Sincronização com Google Drive concluída!' });
+      } else {
+        setFeedback({ type: 'error', text: data.error || 'Erro ao sincronizar com Google Drive.' });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: 'Erro ao sincronizar: ' + err.message });
+    } finally {
+      setIsSyncingDrive(false);
+    }
+  };
+
+  const handleGoogleSwitch = async (accountId) => {
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/google-auth/switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId })
+      });
+      if (res.ok) {
+        await fetchGoogleStatus();
+        await fetchWorkspace();
+        await fetchProjects();
+        setFeedback({ type: 'success', text: 'Conta Google alternada e sincronização iniciada!' });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: 'Erro ao trocar conta: ' + err.message });
+    }
+  };
+
+  const handleGoogleLogout = async () => {
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/google-auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ remove: false })
+      });
+      if (res.ok) {
+        await fetchGoogleStatus();
+        await fetchWorkspace();
+        await fetchProjects();
+        setFeedback({ type: 'success', text: 'Conta Google desconectada. Usando pasta local/configurada.' });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: 'Erro ao sair da conta: ' + err.message });
+    }
   };
 
   const handlePickFolder = async () => {
@@ -238,6 +376,179 @@ export default function ProjectModal({
               <span>{feedback.text}</span>
             </div>
           )}
+
+          {/* Google Account & Google Drive Direct Sync Card */}
+          <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+            {googleStatus?.loggedIn && googleStatus.activeAccount ? (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {googleStatus.activeAccount.picture ? (
+                      <img
+                        src={googleStatus.activeAccount.picture}
+                        alt={googleStatus.activeAccount.name}
+                        className="w-8 h-8 rounded-full border border-emerald-500/40 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300 shrink-0">
+                        <User className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-white truncate">
+                          {googleStatus.activeAccount.name}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+                          Google Drive Ativo
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {googleStatus.activeAccount.email}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleGoogleSync}
+                      disabled={isSyncingDrive || googleStatus.syncStatus?.syncing}
+                      className="px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${(isSyncingDrive || googleStatus.syncStatus?.syncing) ? 'animate-spin' : ''}`} />
+                      <span>{(isSyncingDrive || googleStatus.syncStatus?.syncing) ? 'Sincronizando...' : 'Sincronizar'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGoogleLogin}
+                      title="Adicionar ou trocar conta Google"
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>Outra Conta</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGoogleLogout}
+                      title="Sair desta conta Google"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 border border-slate-700 cursor-pointer transition"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                {googleStatus.syncStatus && (
+                  <p className={`text-[11px] ${googleStatus.syncStatus.error ? 'text-rose-400' : 'text-slate-400'}`}>
+                    {googleStatus.syncStatus.syncing
+                      ? googleStatus.syncStatus.detail
+                      : googleStatus.syncStatus.error
+                        ? `Erro na sincronização: ${googleStatus.syncStatus.error}`
+                        : googleStatus.syncStatus.lastSyncAt
+                          ? `${googleStatus.syncStatus.detail} • ${formatDate(googleStatus.syncStatus.lastSyncAt)}`
+                          : 'Seus projetos e mídias desta conta são salvos na pasta StudioCut do seu Google Drive.'}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
+                    <Cloud className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-200">
+                      Conta Google (Projetos na Nuvem por Usuário)
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Entre com seu Gmail para sincronizar projetos e mídias direto no seu Google Drive.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {googleStatus && !googleStatus.oauthConfigured && (
+                    <button
+                      type="button"
+                      onClick={() => setShowOAuthSetup((v) => !v)}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-medium border border-amber-500/30 cursor-pointer transition"
+                    >
+                      Configurar OAuth
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={googleStatus && !googleStatus.oauthConfigured ? () => setShowOAuthSetup(true) : handleGoogleLogin}
+                    disabled={isLoggingInGoogle}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>{isLoggingInGoogle ? 'Aguardando navegador...' : 'Entrar com Google'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {showOAuthSetup && (
+              <form onSubmit={handleSaveOAuthConfig} className="pt-2.5 border-t border-slate-800 space-y-2">
+                <p className="text-[11px] text-amber-200/90">
+                  Informe o <strong>Client ID</strong> e <strong>Client Secret</strong> do Google Cloud (salvos apenas neste computador, fora do GitHub).
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={oauthClientId}
+                    onChange={(e) => setOauthClientId(e.target.value)}
+                    placeholder="Client ID (...apps.googleusercontent.com)"
+                    className="bg-slate-900 border border-slate-700 focus:border-cyan-500 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200 outline-none"
+                  />
+                  <input
+                    type="password"
+                    value={oauthClientSecret}
+                    onChange={(e) => setOauthClientSecret(e.target.value)}
+                    placeholder="Client Secret (GOCSPX-...)"
+                    className="bg-slate-900 border border-slate-700 focus:border-cyan-500 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200 outline-none"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowOAuthSetup(false)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Salvar Credenciais
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {googleStatus?.accounts?.length > 1 && (
+              <div className="pt-2 border-t border-slate-800 flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] text-slate-500 uppercase font-semibold mr-1">Contas salvas:</span>
+                {googleStatus.accounts.map((acc) => {
+                  const isActive = googleStatus.activeAccount?.id === acc.id;
+                  return (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      onClick={() => !isActive && handleGoogleSwitch(acc.id)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] border transition ${
+                        isActive
+                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 font-semibold'
+                          : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500 cursor-pointer'
+                      }`}
+                    >
+                      {acc.email}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* Cloud / Global Workspace Sync Card */}
           {workspaceInfo && (

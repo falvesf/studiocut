@@ -32,6 +32,8 @@ models/*.onnx
 .env.development.local
 .env.test.local
 .env.production.local
+google_oauth.json
+google_accounts.json
 
 # Logs and OS files
 npm-debug.log*
