@@ -28,7 +28,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 
-function getUserDataDir() {
+function getDefaultUserDataDir() {
   if (process.env.STUDIOCUT_DATA_DIR) {
     return path.resolve(process.env.STUDIOCUT_DATA_DIR);
   }
@@ -39,14 +39,61 @@ function getUserDataDir() {
   return path.join(os.homedir(), '.local', 'share', 'StudioCut');
 }
 
-const USER_DATA_DIR = getUserDataDir();
-const UPLOADS_DIR = path.join(USER_DATA_DIR, 'uploads');
-const ELEMENTS_DIR = path.join(USER_DATA_DIR, 'elements');
-const OUTPUT_DIR = path.join(USER_DATA_DIR, 'output');
-const MODELS_DIR = path.join(USER_DATA_DIR, 'models');
-const PROJECTS_DIR = path.join(USER_DATA_DIR, 'projects');
-const THUMBS_DIR = path.join(USER_DATA_DIR, 'thumbs');
-const PROBE_CACHE_FILE = path.join(USER_DATA_DIR, 'probe_cache.json');
+const DEFAULT_DATA_DIR = getDefaultUserDataDir();
+if (!fs.existsSync(DEFAULT_DATA_DIR)) fs.mkdirSync(DEFAULT_DATA_DIR, { recursive: true });
+const WORKSPACE_CONFIG_FILE = path.join(DEFAULT_DATA_DIR, 'workspace_config.json');
+const MODELS_DIR = path.join(DEFAULT_DATA_DIR, 'models');
+
+let USER_DATA_DIR = DEFAULT_DATA_DIR;
+let UPLOADS_DIR = path.join(USER_DATA_DIR, 'uploads');
+let ELEMENTS_DIR = path.join(USER_DATA_DIR, 'elements');
+let OUTPUT_DIR = path.join(USER_DATA_DIR, 'output');
+let PROJECTS_DIR = path.join(USER_DATA_DIR, 'projects');
+let THUMBS_DIR = path.join(USER_DATA_DIR, 'thumbs');
+let PROBE_CACHE_FILE = path.join(USER_DATA_DIR, 'probe_cache.json');
+let MEDIA_INDEX_FILE = path.join(UPLOADS_DIR, '_media_index.json');
+let AUTOSAVE_FILE = path.join(PROJECTS_DIR, '_autosave_temp.json');
+let probeCache = {};
+
+function loadProbeCacheFromDisk() {
+  try {
+    if (fs.existsSync(PROBE_CACHE_FILE)) {
+      probeCache = JSON.parse(fs.readFileSync(PROBE_CACHE_FILE, 'utf-8')) || {};
+    } else {
+      probeCache = {};
+    }
+  } catch {
+    probeCache = {};
+  }
+}
+
+function applyWorkspaceDir(targetDir) {
+  const resolved = targetDir ? path.resolve(targetDir) : DEFAULT_DATA_DIR;
+  USER_DATA_DIR = resolved;
+  UPLOADS_DIR = path.join(USER_DATA_DIR, 'uploads');
+  ELEMENTS_DIR = path.join(USER_DATA_DIR, 'elements');
+  OUTPUT_DIR = path.join(USER_DATA_DIR, 'output');
+  PROJECTS_DIR = path.join(USER_DATA_DIR, 'projects');
+  THUMBS_DIR = path.join(USER_DATA_DIR, 'thumbs');
+  PROBE_CACHE_FILE = path.join(USER_DATA_DIR, 'probe_cache.json');
+  MEDIA_INDEX_FILE = path.join(UPLOADS_DIR, '_media_index.json');
+  AUTOSAVE_FILE = path.join(PROJECTS_DIR, '_autosave_temp.json');
+  [USER_DATA_DIR, UPLOADS_DIR, ELEMENTS_DIR, OUTPUT_DIR, MODELS_DIR, PROJECTS_DIR, THUMBS_DIR].forEach(dir => {
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  });
+  loadProbeCacheFromDisk();
+}
+
+let initialWorkspaceDir = DEFAULT_DATA_DIR;
+try {
+  if (fs.existsSync(WORKSPACE_CONFIG_FILE)) {
+    const cfg = JSON.parse(fs.readFileSync(WORKSPACE_CONFIG_FILE, 'utf8'));
+    if (cfg?.workspaceDir && typeof cfg.workspaceDir === 'string') {
+      initialWorkspaceDir = path.resolve(cfg.workspaceDir);
+    }
+  }
+} catch {}
+applyWorkspaceDir(initialWorkspaceDir);
 
 const RESOURCES_WHISPER_MODEL = process.resourcesPath
   ? path.join(process.resourcesPath, 'models', 'ggml-base.bin')
@@ -59,18 +106,6 @@ const WHISPER_MODEL = fs.existsSync(APPDATA_WHISPER_MODEL)
     ? RESOURCES_WHISPER_MODEL
     : (fs.existsSync(LEGACY_WHISPER_MODEL) ? LEGACY_WHISPER_MODEL : APPDATA_WHISPER_MODEL));
 
-[USER_DATA_DIR, UPLOADS_DIR, ELEMENTS_DIR, OUTPUT_DIR, MODELS_DIR, PROJECTS_DIR, THUMBS_DIR].forEach(dir => {
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-});
-
-let probeCache = {};
-try {
-  if (fs.existsSync(PROBE_CACHE_FILE)) {
-    probeCache = JSON.parse(fs.readFileSync(PROBE_CACHE_FILE, 'utf-8')) || {};
-  }
-} catch {
-  probeCache = {};
-}
 const pendingThumbs = new Map();
 const pendingWaveforms = new Map();
 console.log(`[StudioCut] Diretório de dados do usuário: ${USER_DATA_DIR}`);
@@ -81,10 +116,10 @@ const PORT = 4000;
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-// Serve uploaded, generated elements, and rendered files with HTTP Range support
-app.use('/media', express.static(UPLOADS_DIR));
-app.use('/elements', express.static(ELEMENTS_DIR));
-app.use('/output', express.static(OUTPUT_DIR));
+// Serve uploaded, generated elements, and rendered files dynamically from active workspace
+app.use('/media', (req, res, next) => express.static(UPLOADS_DIR)(req, res, next));
+app.use('/elements', (req, res, next) => express.static(ELEMENTS_DIR)(req, res, next));
+app.use('/output', (req, res, next) => express.static(OUTPUT_DIR)(req, res, next));
 
 // Serve Frontend Build
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
@@ -446,8 +481,6 @@ app.delete('/api/media/:filename', (req, res) => {
 });
 
 const uploadProgressClients = new Map();
-const MEDIA_INDEX_FILE = path.join(UPLOADS_DIR, '_media_index.json');
-
 function loadMediaIndex() {
   try {
     if (fs.existsSync(MEDIA_INDEX_FILE)) {
@@ -1250,9 +1283,161 @@ app.post('/api/stock/import', async (req, res) => {
 });
 
 // ============================================================
+// CLOUD WORKSPACE & PORTABLE RELATIVE PATHS
+// ============================================================
+function detectCloudWorkspaceSuggestions() {
+  const home = os.homedir();
+  const candidates = [];
+  const addIfBaseExists = (label, baseDir) => {
+    if (baseDir && fs.existsSync(baseDir)) {
+      candidates.push({ label, path: path.join(baseDir, 'StudioCut_Cloud') });
+    }
+  };
+  try {
+    const homeEntries = fs.readdirSync(home, { withFileTypes: true });
+    homeEntries.forEach(ent => {
+      if (!ent.isDirectory()) return;
+      const n = ent.name;
+      if (/^OneDrive/i.test(n)) addIfBaseExists(`OneDrive (${n})`, path.join(home, n));
+      if (/^(Google Drive|Meu Drive|My Drive)/i.test(n)) addIfBaseExists(`Google Drive (${n})`, path.join(home, n));
+    });
+  } catch {}
+  ['G:\\Meu Drive', 'G:\\My Drive', 'H:\\Meu Drive', 'H:\\My Drive'].forEach(drv => {
+    addIfBaseExists('Google Drive', drv);
+  });
+  return candidates;
+}
+
+function copyDirRecursiveSync(src, dest) {
+  let copied = 0;
+  if (!fs.existsSync(src)) return copied;
+  if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copied += copyDirRecursiveSync(srcPath, destPath);
+    } else if (!fs.existsSync(destPath)) {
+      fs.copyFileSync(srcPath, destPath);
+      copied++;
+    }
+  }
+  return copied;
+}
+
+function dehydrateProjectData(val) {
+  if (Array.isArray(val)) return val.map(dehydrateProjectData);
+  if (val && typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = dehydrateProjectData(v);
+    }
+    return out;
+  }
+  if (typeof val === 'string') {
+    const norm = val.replace(/\\/g, '/');
+    const normUp = UPLOADS_DIR.replace(/\\/g, '/');
+    const normEl = ELEMENTS_DIR.replace(/\\/g, '/');
+    const normOut = OUTPUT_DIR.replace(/\\/g, '/');
+    if (norm.startsWith(normUp + '/')) return `studiocut://uploads/${norm.slice(normUp.length + 1)}`;
+    if (norm.startsWith(normEl + '/')) return `studiocut://elements/${norm.slice(normEl.length + 1)}`;
+    if (norm.startsWith(normOut + '/')) return `studiocut://output/${norm.slice(normOut.length + 1)}`;
+  }
+  return val;
+}
+
+function rehydrateProjectData(val) {
+  if (Array.isArray(val)) return val.map(rehydrateProjectData);
+  if (val && typeof val === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = rehydrateProjectData(v);
+    }
+    return out;
+  }
+  if (typeof val === 'string') {
+    if (val.startsWith('studiocut://uploads/')) {
+      return path.join(UPLOADS_DIR, val.slice('studiocut://uploads/'.length));
+    }
+    if (val.startsWith('studiocut://elements/')) {
+      return path.join(ELEMENTS_DIR, val.slice('studiocut://elements/'.length));
+    }
+    if (val.startsWith('studiocut://output/')) {
+      return path.join(OUTPUT_DIR, val.slice('studiocut://output/'.length));
+    }
+    // Cross-PC legacy fallback: if an absolute path from another PC doesn't exist locally, re-link by subfolder
+    const legacyMatch = val.match(/[\\/](uploads|elements|output)[\\/]([^\\/]+)$/i);
+    if (legacyMatch && !fs.existsSync(val)) {
+      const folder = legacyMatch[1].toLowerCase();
+      const fname = legacyMatch[2];
+      const base = folder === 'uploads' ? UPLOADS_DIR : folder === 'elements' ? ELEMENTS_DIR : OUTPUT_DIR;
+      const candidate = path.join(base, fname);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return val;
+}
+
+app.get('/api/workspace', (req, res) => {
+  res.json({
+    workspaceDir: USER_DATA_DIR,
+    defaultDir: DEFAULT_DATA_DIR,
+    isCustom: path.resolve(USER_DATA_DIR) !== path.resolve(DEFAULT_DATA_DIR),
+    suggestions: detectCloudWorkspaceSuggestions()
+  });
+});
+
+app.get('/api/workspace/pick-folder', (req, res) => {
+  if (process.platform !== 'win32') {
+    return res.json({ cancelled: true });
+  }
+  const psScript = `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Escolha a pasta sincronizada (OneDrive / Google Drive) para os projetos do StudioCut'; $d.ShowNewFolderButton = $true; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }`;
+  exec(`powershell -NoProfile -STA -Command "${psScript.replace(/"/g, '\\"')}"`, (err, stdout) => {
+    const picked = String(stdout || '').trim();
+    if (err || !picked) return res.json({ cancelled: true });
+    return res.json({ cancelled: false, path: picked });
+  });
+});
+
+app.post('/api/workspace', (req, res) => {
+  try {
+    const { workspaceDir, migrateExisting = true } = req.body || {};
+    const prevDir = USER_DATA_DIR;
+    const targetDir = (!workspaceDir || workspaceDir === 'default')
+      ? DEFAULT_DATA_DIR
+      : path.resolve(String(workspaceDir).trim());
+
+    let migratedCount = 0;
+    if (migrateExisting && path.resolve(targetDir) !== path.resolve(prevDir)) {
+      if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+      migratedCount += copyDirRecursiveSync(path.join(prevDir, 'projects'), path.join(targetDir, 'projects'));
+      migratedCount += copyDirRecursiveSync(path.join(prevDir, 'uploads'), path.join(targetDir, 'uploads'));
+      migratedCount += copyDirRecursiveSync(path.join(prevDir, 'elements'), path.join(targetDir, 'elements'));
+    }
+
+    const isDefault = path.resolve(targetDir) === path.resolve(DEFAULT_DATA_DIR);
+    fs.writeFileSync(
+      WORKSPACE_CONFIG_FILE,
+      JSON.stringify({ workspaceDir: isDefault ? null : targetDir }, null, 2),
+      'utf8'
+    );
+    applyWorkspaceDir(targetDir);
+    console.log(`[StudioCut] Workspace alterado para: ${USER_DATA_DIR} (${migratedCount} arquivos migrados)`);
+    return res.json({
+      ok: true,
+      workspaceDir: USER_DATA_DIR,
+      isCustom: !isDefault,
+      migratedCount
+    });
+  } catch (err) {
+    console.error('Erro ao alterar workspace:', err);
+    return res.status(500).json({ error: err.message || 'Falha ao configurar pasta de trabalho.' });
+  }
+});
+
+// ============================================================
 // PROJECTS & AUTO-SAVE ENDPOINTS
 // ============================================================
-const AUTOSAVE_FILE = path.join(PROJECTS_DIR, '_autosave_temp.json');
 
 function sanitizeProjectId(raw) {
   return String(raw || 'projeto')
@@ -1272,6 +1457,7 @@ app.get('/api/projects/autosave', (req, res) => {
     }
     const raw = fs.readFileSync(AUTOSAVE_FILE, 'utf8');
     const parsed = JSON.parse(raw);
+    if (parsed?.data) parsed.data = rehydrateProjectData(parsed.data);
     res.json({ exists: true, ...parsed });
   } catch (err) {
     console.error('Erro ao ler autosave:', err);
@@ -1289,7 +1475,7 @@ app.post('/api/projects/autosave', (req, res) => {
       projectId,
       projectName,
       updatedAt: new Date().toISOString(),
-      data
+      data: dehydrateProjectData(data)
     };
     fs.writeFileSync(AUTOSAVE_FILE, JSON.stringify(payload, null, 2), 'utf8');
     res.json({ ok: true, updatedAt: payload.updatedAt });
@@ -1357,7 +1543,7 @@ app.post('/api/projects', (req, res) => {
       id: safeId,
       name: cleanName,
       updatedAt: new Date().toISOString(),
-      data
+      data: dehydrateProjectData(data)
     };
     const filePath = path.join(PROJECTS_DIR, `${safeId}.json`);
     fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8');
@@ -1376,7 +1562,9 @@ app.get('/api/projects/:id', (req, res) => {
       return res.status(404).json({ error: 'Projeto não encontrado.' });
     }
     const raw = fs.readFileSync(filePath, 'utf8');
-    res.json(JSON.parse(raw));
+    const parsed = JSON.parse(raw);
+    if (parsed?.data) parsed.data = rehydrateProjectData(parsed.data);
+    res.json(parsed);
   } catch (err) {
     console.error('Erro ao abrir projeto:', err);
     res.status(500).json({ error: 'Falha ao abrir projeto.' });

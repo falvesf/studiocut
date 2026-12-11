@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, FolderOpen, Trash2, FilePlus2, Clock, Film, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, Save, FolderOpen, Trash2, FilePlus2, Clock, Film, CheckCircle2, AlertCircle, Cloud, HardDrive } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
 
 export default function ProjectModal({
@@ -18,6 +18,22 @@ export default function ProjectModal({
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [workspaceInfo, setWorkspaceInfo] = useState(null);
+  const [workspaceInput, setWorkspaceInput] = useState('');
+  const [migrateExisting, setMigrateExisting] = useState(true);
+  const [isApplyingWorkspace, setIsApplyingWorkspace] = useState(false);
+  const [showCloudConfig, setShowCloudConfig] = useState(false);
+
+  const fetchWorkspace = async () => {
+    try {
+      const res = await fetch('/api/workspace');
+      if (res.ok) {
+        const data = await res.json();
+        setWorkspaceInfo(data);
+        setWorkspaceInput(data.workspaceDir || '');
+      }
+    } catch {}
+  };
 
   const fetchProjects = async () => {
     setIsLoading(true);
@@ -39,6 +55,7 @@ export default function ProjectModal({
       setNameInput(currentProjectName && currentProjectName !== 'Sem título' ? currentProjectName : '');
       setFeedback(null);
       fetchProjects();
+      fetchWorkspace();
     }
   }, [isOpen, currentProjectName]);
 
@@ -116,6 +133,46 @@ export default function ProjectModal({
     onClose();
   };
 
+  const handlePickFolder = async () => {
+    try {
+      const res = await fetch('/api/workspace/pick-folder');
+      const data = await res.json();
+      if (!data.cancelled && data.path) {
+        setWorkspaceInput(data.path);
+      }
+    } catch {}
+  };
+
+  const handleApplyWorkspace = async (targetDir) => {
+    const dirToUse = targetDir !== undefined ? targetDir : workspaceInput.trim();
+    if (!dirToUse) return;
+    setIsApplyingWorkspace(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceDir: dirToUse, migrateExisting })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setFeedback({ type: 'error', text: data.error || 'Falha ao alterar pasta de trabalho.' });
+        return;
+      }
+      await fetchWorkspace();
+      await fetchProjects();
+      setShowCloudConfig(false);
+      setFeedback({
+        type: 'success',
+        text: `Pasta de trabalho atualizada! ${data.migratedCount > 0 ? `${data.migratedCount} arquivo(s) copiado(s) para a nuvem.` : ''}`
+      });
+    } catch (err) {
+      setFeedback({ type: 'error', text: 'Erro de conexão ao atualizar pasta: ' + err.message });
+    } finally {
+      setIsApplyingWorkspace(false);
+    }
+  };
+
   const formatDate = (iso) => {
     if (!iso) return '';
     try {
@@ -179,6 +236,119 @@ export default function ProjectModal({
                 <AlertCircle className="w-4 h-4 shrink-0" />
               )}
               <span>{feedback.text}</span>
+            </div>
+          )}
+
+          {/* Cloud / Global Workspace Sync Card */}
+          {workspaceInfo && (
+            <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {workspaceInfo.isCustom ? (
+                    <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <HardDrive className="w-4 h-4 text-slate-400 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-slate-200">
+                        Pasta de Projetos & Mídias (Nuvem)
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                        workspaceInfo.isCustom
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          : 'bg-slate-800 text-slate-400 border border-slate-700'
+                      }`}>
+                        {workspaceInfo.isCustom ? 'Sincronização Ativa' : 'Local'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-mono text-slate-400 truncate" title={workspaceInfo.workspaceDir}>
+                      {workspaceInfo.workspaceDir}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCloudConfig(v => !v)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold border border-slate-700 shrink-0 cursor-pointer transition"
+                >
+                  {showCloudConfig ? 'Ocultar' : 'Configurar Nuvem'}
+                </button>
+              </div>
+
+              {showCloudConfig && (
+                <div className="pt-2 border-t border-slate-800 space-y-2.5">
+                  <p className="text-[11px] text-slate-400">
+                    Escolha uma pasta sincronizada pelo <strong>OneDrive</strong> ou <strong>Google Drive</strong>. Todos os projetos salvos usam caminhos relativos e abrem normalmente em qualquer PC conectado à mesma pasta.
+                  </p>
+
+                  {workspaceInfo.suggestions?.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {workspaceInfo.suggestions.map((sug, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setWorkspaceInput(sug.path)}
+                          className="px-2 py-1 rounded-lg bg-indigo-950/60 hover:bg-indigo-900/60 border border-indigo-500/30 text-[11px] text-indigo-200 flex items-center gap-1 cursor-pointer transition"
+                        >
+                          <Cloud className="w-3 h-3 text-cyan-400" />
+                          <span>{sug.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={workspaceInput}
+                      onChange={(e) => setWorkspaceInput(e.target.value)}
+                      placeholder="Ex: C:\Users\...\OneDrive\StudioCut_Cloud"
+                      className="flex-1 bg-slate-900 border border-slate-700 focus:border-cyan-500 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-200 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handlePickFolder}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 cursor-pointer shrink-0"
+                    >
+                      Procurar...
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={migrateExisting}
+                        onChange={(e) => setMigrateExisting(e.target.checked)}
+                        className="rounded border-slate-600 bg-slate-900 text-cyan-500"
+                      />
+                      <span>Copiar projetos e mídias atuais para a nova pasta</span>
+                    </label>
+
+                    <div className="flex items-center gap-2">
+                      {workspaceInfo.isCustom && (
+                        <button
+                          type="button"
+                          disabled={isApplyingWorkspace}
+                          onClick={() => handleApplyWorkspace('default')}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700 cursor-pointer"
+                        >
+                          Usar Local
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isApplyingWorkspace || !workspaceInput.trim()}
+                        onClick={() => handleApplyWorkspace()}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition"
+                      >
+                        {isApplyingWorkspace ? 'Aplicando...' : 'Aplicar Pasta'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
