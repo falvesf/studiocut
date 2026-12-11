@@ -1806,7 +1806,8 @@ function readLocalBuildInfo() {
   const infoPath = path.join(ROOT_DIR, 'build_info.json');
   if (!fs.existsSync(infoPath)) return { version: '1.0.0', buildId: null };
   try {
-    return JSON.parse(fs.readFileSync(infoPath, 'utf8'));
+    const raw = fs.readFileSync(infoPath, 'utf8').replace(/^\uFEFF/, '');
+    return JSON.parse(raw);
   } catch {
     return { version: '1.0.0', buildId: null };
   }
