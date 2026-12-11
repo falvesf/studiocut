@@ -1513,7 +1513,8 @@ export function executeRender({
         filterParts.push(`[${preLabel}]split=2[${bgSub}_in][${fgSub}_in]`);
         filterParts.push(`[${bgSub}_in]scale=${targetCanvasW}:${targetCanvasH}:force_original_aspect_ratio=increase,crop=${targetCanvasW}:${targetCanvasH},boxblur=${blurAmt}:5,eq=brightness=-0.08,setsar=1[${bgSub}]`);
 
-        let fgChain = preEnhance ? `${preEnhance},` : '';
+        let fgChain = 'fifo,';
+        if (preEnhance) fgChain += `${preEnhance},`;
         fgChain += `scale=w='if(gt(a,${targetCanvasW}/${targetCanvasH}),max(16,round(${targetCanvasW}*${factor}/2)*2),-2)':h='if(gt(a,${targetCanvasW}/${targetCanvasH}),-2,max(16,round(${targetCanvasH}*${factor}/2)*2))':flags=lanczos`;
         if (postEnhance) fgChain += `,${postEnhance}`;
         if (bw > 0) {
@@ -1523,19 +1524,20 @@ export function executeRender({
         filterParts.push(`[${fgSub}_in]${fgChain}[${fgSub}]`);
 
         const hasClipAnim = (c.animIn && c.animIn !== 'none') || (c.animOut && c.animOut !== 'none');
-        const xfadeSync = (!hasClipAnim && projectHasXfade) ? ',fps=30,settb=AVTB' : '';
+        const xfadeSync = (!hasClipAnim && projectHasXfade) ? ',fps=30,settb=AVTB,format=yuv420p' : '';
         const vTargetLbl = hasClipAnim ? `preanim_${idx}` : vLabel;
         filterParts.push(`[${bgSub}][${fgSub}]overlay=x='(W-w)/2+(${posX}*W)':y='(H-h)/2+(${posY}*H)'${xfadeSync}[${vTargetLbl}]`);
         if (hasClipAnim) {
           appendClipAnimationFilters(filterParts, c, scaledDur, targetCanvasW, targetCanvasH, idx, vTargetLbl, vLabel, projectHasXfade);
         }
 
+        const audioNorm = ',aresample=48000:async=1,aformat=sample_fmts=fltp:channel_layouts=stereo';
         if (!srcHasAudio) {
-          filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
+          filterParts.push(`anullsrc=r=48000:cl=stereo,${aFilters}${audioNorm}[${aLabel}]`);
         } else {
           if (mutedTrackIds.has(c.trackId) || c.muted) aFilters += `,volume=0`;
           else if (c.volume !== undefined && c.volume !== 1.0) aFilters += `,volume=${c.volume}`;
-          filterParts.push(`[${vSrc}:a]${aFilters}[${aLabel}]`);
+          filterParts.push(`[${vSrc}:a]${aFilters}${audioNorm}[${aLabel}]`);
         }
         clipLabelsV.push(`[${vLabel}]`);
         clipLabelsA.push(`[${aLabel}]`);
@@ -1604,7 +1606,7 @@ export function executeRender({
       ]);
       const hasAnyXfade = activeClips.length > 1 && activeClips.slice(0, -1).some(cl => VALID_XFADES.has(cl.transitionToNext));
       if (hasAnyXfade) {
-        vFilters += `,fps=30,settb=AVTB`;
+        vFilters += `,fps=30,settb=AVTB,format=yuv420p`;
       }
 
       // Per-Clip Audio Volume & Track Mute (supports Keyframes)
@@ -1625,10 +1627,11 @@ export function executeRender({
       if (hasClipAnim) {
         appendClipAnimationFilters(filterParts, c, scaledDur, targetCanvasW, targetCanvasH, idx, vTargetLbl, vLabel, projectHasXfade);
       }
+      const audioNorm = ',aresample=48000:async=1,aformat=sample_fmts=fltp:channel_layouts=stereo';
       if (!srcHasAudio) {
-        filterParts.push(`anullsrc=r=44100:cl=stereo,${aFilters}[${aLabel}]`);
+        filterParts.push(`anullsrc=r=48000:cl=stereo,${aFilters}${audioNorm}[${aLabel}]`);
       } else {
-        filterParts.push(`[${vSrc}:a]${aFilters}[${aLabel}]`);
+        filterParts.push(`[${vSrc}:a]${aFilters}${audioNorm}[${aLabel}]`);
       }
       clipLabelsV.push(`[${vLabel}]`);
       clipLabelsA.push(`[${aLabel}]`);
