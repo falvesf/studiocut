@@ -1988,7 +1988,9 @@ export function executeRender({
       currentVTarget = 'vEvenOut';
     }
 
-    args.push('-filter_complex', filterParts.join(';'));
+    const tempFilterFile = path.join(path.dirname(outputVideo), `filter_${Date.now()}.txt`);
+    fs.writeFileSync(tempFilterFile, filterParts.join(';'), 'utf-8');
+    args.push('-filter_complex_script', tempFilterFile);
     const hasAnyAudioOut = hasOriginalAudio || audioInputIdx !== -1 || audioClipLabels.length > 0;
 
     if (isAudioOnly) {
@@ -2042,7 +2044,28 @@ export function executeRender({
     }
     args.push(outputVideo);
 
-    const ffmpegProc = spawn(getFFmpegPath(), args);
+    let ffmpegProc;
+    try {
+      ffmpegProc = spawn(getFFmpegPath(), args);
+    } catch (spawnErr) {
+      if (tempAssFile && fs.existsSync(tempAssFile)) {
+        try { fs.unlinkSync(tempAssFile); } catch {}
+      }
+      if (tempFilterFile && fs.existsSync(tempFilterFile)) {
+        try { fs.unlinkSync(tempFilterFile); } catch {}
+      }
+      return reject(spawnErr);
+    }
+
+    ffmpegProc.on('error', (procErr) => {
+      if (tempAssFile && fs.existsSync(tempAssFile)) {
+        try { fs.unlinkSync(tempAssFile); } catch {}
+      }
+      if (tempFilterFile && fs.existsSync(tempFilterFile)) {
+        try { fs.unlinkSync(tempFilterFile); } catch {}
+      }
+      reject(procErr);
+    });
 
     let stderr = '';
     const timeRegex = /time=(\d{2}):(\d{2}):(\d{2}\.\d{2})/;
@@ -2065,6 +2088,9 @@ export function executeRender({
     ffmpegProc.on('close', code => {
       if (tempAssFile && fs.existsSync(tempAssFile)) {
         try { fs.unlinkSync(tempAssFile); } catch {}
+      }
+      if (tempFilterFile && fs.existsSync(tempFilterFile)) {
+        try { fs.unlinkSync(tempFilterFile); } catch {}
       }
 
       if (code === 0) {
