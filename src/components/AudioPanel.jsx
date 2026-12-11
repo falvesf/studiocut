@@ -28,6 +28,8 @@ export default function AudioPanel({
   setAudioVolume,
   audioLoop,
   setAudioLoop,
+  autoDucking = 0,
+  setAutoDucking = () => {},
   videoPath,
   clips = [],
   setClips = () => {},
@@ -324,6 +326,14 @@ export default function AudioPanel({
     }
   };
 
+  const currentVoiceEnhance = selectedClip?.voiceEnhance || 'none';
+  const handleSetVoiceEnhance = (mode) => {
+    if (!selectedClip) return;
+    const targetIds = selectedClipIds && selectedClipIds.length > 1 ? selectedClipIds : [selectedClip.id];
+    const idSet = new Set(targetIds);
+    setClips(prev => prev.map(c => idSet.has(c.id) ? { ...c, voiceEnhance: mode } : c));
+  };
+
   return (
     <div className="space-y-4 text-xs">
       <div>
@@ -428,6 +438,42 @@ export default function AudioPanel({
         </div>
       )}
 
+      {/* Auto-Ducking (lower background music automatically when people speak in videos) */}
+      {(audioClips.length > 0 || audioTrack) && (
+        <div className="bg-amber-950/20 border border-amber-500/35 p-3 rounded-xl space-y-2">
+          <div>
+            <div className="font-bold text-amber-300 text-[11px] flex items-center justify-between">
+              <span>Auto-Ducking (Abaixar Música na Fala)</span>
+              {autoDucking > 0 && <span className="text-[9px] text-emerald-400 font-bold">Ativo</span>}
+            </div>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              Abaixa automaticamente a música de fundo sempre que um vídeo com voz estiver tocando
+            </p>
+          </div>
+          <div className="grid grid-cols-4 gap-1 bg-slate-900 rounded-lg p-1 border border-slate-800 text-[10px]">
+            {[
+              { val: 0, label: 'Desligado' },
+              { val: 0.6, label: '-40%' },
+              { val: 0.35, label: '-65%' },
+              { val: 0.2, label: '-80%' }
+            ].map(opt => (
+              <button
+                key={opt.val}
+                type="button"
+                onClick={() => setAutoDucking(opt.val)}
+                className={`py-1 rounded font-semibold cursor-pointer transition ${
+                  Math.abs((autoDucking || 0) - opt.val) < 0.02
+                    ? (opt.val === 0 ? 'bg-slate-700 text-white' : 'bg-amber-600 text-slate-950 font-bold shadow')
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Instant CapCut-style Speech Noise Reduction (No extra track!) */}
       {(selectedClip || (selectedAudioClipId && selectedAudioClip)) && (
         <div className="bg-cyan-950/25 border border-cyan-500/40 p-3 rounded-xl space-y-2">
@@ -515,29 +561,86 @@ export default function AudioPanel({
           </div>
 
           {!isClipMuted && !isAudioExtracted && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-slate-400 text-[11px]">
-                <span>Volume deste Trecho</span>
-                <span className="font-mono text-indigo-300 font-bold">{Math.round(clipVolume * 100)}%</span>
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <div className="flex justify-between text-slate-400 text-[11px]">
+                  <span>Volume deste Trecho (até 400%)</span>
+                  <span className="font-mono text-indigo-300 font-bold">{Math.round(clipVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="4"
+                  step="0.05"
+                  value={clipVolume}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    if (clipVolKfs.length > 0) {
+                      updateSelectedClip({
+                        keyframes: { ...(selectedClip.keyframes || {}), volume: upsertKeyframe(clipVolKfs, clipLocalTime, val) }
+                      });
+                    } else {
+                      updateSelectedClip({ volume: val });
+                    }
+                  }}
+                  className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
+                />
+                <div className="grid grid-cols-5 gap-1 pt-0.5">
+                  {[1, 1.5, 2, 3, 4].map(v => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => {
+                        if (clipVolKfs.length > 0) {
+                          updateSelectedClip({
+                            keyframes: { ...(selectedClip.keyframes || {}), volume: upsertKeyframe(clipVolKfs, clipLocalTime, v) }
+                          });
+                        } else {
+                          updateSelectedClip({ volume: v });
+                        }
+                      }}
+                      className={`py-0.5 rounded text-[9px] font-bold border cursor-pointer transition ${
+                        Math.abs(clipVolume - v) < 0.04
+                          ? 'bg-indigo-600 border-indigo-400 text-white'
+                          : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {Math.round(v * 100)}%
+                    </button>
+                  ))}
+                </div>
               </div>
-              <input
-                type="range"
-                min="0"
-                max="2"
-                step="0.05"
-                value={clipVolume}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (clipVolKfs.length > 0) {
-                    updateSelectedClip({
-                      keyframes: { ...(selectedClip.keyframes || {}), volume: upsertKeyframe(clipVolKfs, clipLocalTime, val) }
-                    });
-                  } else {
-                    updateSelectedClip({ volume: val });
-                  }
-                }}
-                className="w-full cursor-pointer h-1.5 bg-slate-800 rounded-lg"
-              />
+
+              {/* Voice Clarity Enhancer */}
+              <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-semibold text-indigo-300">Aprimorar Voz (Clareza Vocal)</span>
+                  {currentVoiceEnhance !== 'none' && (
+                    <span className="text-emerald-400 font-bold">Ativo</span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1 bg-slate-950/70 rounded-lg p-0.5 border border-slate-800 text-[10px]">
+                  {[
+                    { id: 'none', label: 'Normal' },
+                    { id: 'natural', label: 'Natural' },
+                    { id: 'studio', label: 'Estúdio' }
+                  ].map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSetVoiceEnhance(opt.id)}
+                      className={`py-1 rounded font-semibold cursor-pointer transition ${
+                        currentVoiceEnhance === opt.id
+                          ? (opt.id === 'none' ? 'bg-slate-700 text-white' : 'bg-indigo-600 text-white shadow')
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <KeyframeControl
                 keyframes={clipVolKfs}
                 localTime={clipLocalTime}

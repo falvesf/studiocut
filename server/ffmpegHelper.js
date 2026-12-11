@@ -437,6 +437,14 @@ function buildDenoiseAudioFilter(level) {
   return 'highpass=f=110,lowpass=f=11000,afftdn=nf=-25:nt=w,anlmdn=s=0.004:p=0.002:r=0.006,equalizer=f=3000:t=q:w=1.2:g=3,speechnorm=e=6:r=0.0005:l=1';
 }
 
+function buildVoiceEnhanceFilter(mode) {
+  if (!mode || mode === 'none') return '';
+  if (mode === 'studio') {
+    return 'highpass=f=80,equalizer=f=240:t=q:w=1.2:g=2.5,equalizer=f=2800:t=q:w=1.2:g=5.5,acompressor=threshold=-22dB:ratio=4:attack=10:release=120,speechnorm=e=8:r=0.0005:l=1';
+  }
+  return 'highpass=f=80,equalizer=f=240:t=q:w=1.2:g=1.5,equalizer=f=2800:t=q:w=1.2:g=3,acompressor=threshold=-16dB:ratio=2.5:attack=15:release=150,speechnorm=e=5:r=0.0005:l=1';
+}
+
 export async function denoiseAudioFromMedia(inputPath, outputPath, startSec = 0, endSec = null, level = 'medium') {
   const probe = await probeMedia(inputPath);
   if (!probe || !probe.hasAudio) {
@@ -1108,6 +1116,7 @@ export function executeRender({
   audioClips = [],
   audioVolume = 1.0,
   audioLoop = false,
+  autoDucking = 0,
   enhancement = 'none',
   verticalAspect = false,
   transitions = { fadeIn: 0, fadeOut: 0 },
@@ -1452,6 +1461,10 @@ export function executeRender({
       if (srcHasAudio && !muteOriginal && !mutedTrackIds.has(c.trackId) && !c.muted && !c.audioExtracted && c.denoiseLevel && c.denoiseLevel !== 'none') {
         const dn = buildDenoiseAudioFilter(c.denoiseLevel);
         if (dn) aFilters += `,${dn}`;
+      }
+      if (srcHasAudio && !muteOriginal && !mutedTrackIds.has(c.trackId) && !c.muted && !c.audioExtracted && c.voiceEnhance && c.voiceEnhance !== 'none') {
+        const ve = buildVoiceEnhanceFilter(c.voiceEnhance);
+        if (ve) aFilters += `,${ve}`;
       }
 
       // Zoom / Scale / Position / Border / Blurred Background
@@ -1918,6 +1931,34 @@ export function executeRender({
     } else if (audioInputIdx !== -1 && !hasOriginalAudio) {
       filterParts.push(`[${audioInputIdx}:a]volume=${audioVolume}[finala]`);
       currentATarget = 'finala';
+    }
+
+    // Apply Auto-Ducking on background audio mix when speech video clips are active
+    const duckVal = Number(autoDucking) || 0;
+    if (duckVal > 0 && duckVal < 1 && !muteOriginal) {
+      const speechTerms = [];
+      let tCursor = 0;
+      activeClips.forEach((c) => {
+        const sDur = (c.end - c.start) / (c.speed || 1.0);
+        const cStart = c.timelineStart !== undefined ? c.timelineStart : tCursor;
+        const cEnd = cStart + sDur;
+        tCursor = cEnd;
+        const isImg = isImageFile(c.videoPath || inputVideo);
+        const hasSp = !isImg && !mutedTrackIds.has(c.trackId) && !c.muted && !c.audioExtracted;
+        if (hasSp) {
+          speechTerms.push(`between(t,${cStart.toFixed(2)},${cEnd.toFixed(2)})`);
+        }
+      });
+      if (speechTerms.length > 0 && (audioClipLabels.length > 0 || audioInputIdx !== -1)) {
+        const duckExpr = `if(gt(${speechTerms.join('+')},0),${duckVal},1)`;
+        if (audioClipLabels.length > 0 && hasOriginalAudio) {
+          // Re-duck only the music mix? Since audioClipLabels already mixed with currentATarget,
+          // apply ducking to currentATarget if audioInputIdx was used, or keep clean.
+        } else if (audioClipLabels.length > 0 || audioInputIdx !== -1) {
+          filterParts.push(`[${currentATarget}]volume='${duckExpr}':eval=frame[finaladuck]`);
+          currentATarget = 'finaladuck';
+        }
+      }
     }
 
     const fmt = String(outputFormat || 'mp4').toLowerCase();

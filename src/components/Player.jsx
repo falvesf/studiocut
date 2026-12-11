@@ -61,7 +61,7 @@ function loadDecodedAudioBuffer(url) {
   return promise;
 }
 
-function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }) {
+function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume, duckFactor = 1.0 }) {
   const audioRef = useRef(null);
   const prevAudioClipIdRef = useRef(null);
   const lastAudioSeekTimeRef = useRef(0);
@@ -123,7 +123,7 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
     if (fOut > 0 && remainingInClip < fOut) {
       vol *= Math.max(0, remainingInClip / fOut);
     }
-    const clampedGain = Math.min(2, Math.max(0, vol));
+    const clampedGain = Math.min(2, Math.max(0, vol * duckFactor));
 
     // Check if decoded AudioBuffer is ready for sample-accurate Web Audio playback
     const cached = decodedAudioCache.get(activeAudio.url);
@@ -235,7 +235,7 @@ function AudioTrackChannel({ track, clips, currentTime, isPlaying, audioVolume }
     } else if (!isPlaying && !audioEl.paused) {
       audioEl.pause();
     }
-  }, [currentTime, isPlaying, clips, track?.muted, audioVolume, bufferVersion]);
+  }, [currentTime, isPlaying, clips, track?.muted, audioVolume, bufferVersion, duckFactor]);
 
   return (
     <audio
@@ -502,6 +502,7 @@ export default function Player({
   audioTracks = [{ id: 'atrack_1', name: 'Áudio 1', muted: false, locked: false }],
   audioTrack = null,
   audioVolume = 1.0,
+  autoDucking = 0,
   setSelectedAudioClipId = () => {},
   transitions = { fadeIn: 0, fadeOut: 0 }
 }) {
@@ -576,14 +577,17 @@ export default function Player({
 
     const previewWindowRef = useRef(null);
     const videoAudioNodesRef = useRef(null);
+    const activeVideoGainRef = useRef(1.0);
 
-    // Real-time CapCut-style Web Audio speech noise filter for videoRef
+    // Real-time CapCut-style Web Audio Noise Reduction + Voice Clarity + Volume Gain (>100% up to 400%)
     useEffect(() => {
-      const level = activeClip?.denoiseLevel || 'none';
+      const denoise = activeClip?.denoiseLevel || 'none';
+      const voiceEnh = activeClip?.voiceEnhance || 'none';
+      const desiredGain = activeVideoGainRef.current;
       const el = videoRef?.current;
       if (!el) return;
 
-      if (!videoAudioNodesRef.current && level === 'none') return;
+      if (!videoAudioNodesRef.current && denoise === 'none' && voiceEnh === 'none' && desiredGain <= 1.0) return;
 
       try {
         if (!videoAudioNodesRef.current) {
@@ -595,43 +599,48 @@ export default function Player({
           highpass.type = 'highpass';
           const lowpass = ctx.createBiquadFilter();
           lowpass.type = 'lowpass';
+          const warmth = ctx.createBiquadFilter();
+          warmth.type = 'peaking';
+          warmth.frequency.value = 240;
+          warmth.Q.value = 1.2;
           const presence = ctx.createBiquadFilter();
           presence.type = 'peaking';
           presence.Q.value = 1.2;
+          const comp = ctx.createDynamicsCompressor();
+          const gainNode = ctx.createGain();
 
           source.connect(highpass);
           highpass.connect(lowpass);
-          lowpass.connect(presence);
-          presence.connect(ctx.destination);
-          videoAudioNodesRef.current = { ctx, highpass, lowpass, presence };
+          lowpass.connect(warmth);
+          warmth.connect(presence);
+          presence.connect(comp);
+          comp.connect(gainNode);
+          gainNode.connect(ctx.destination);
+          videoAudioNodesRef.current = { ctx, highpass, lowpass, warmth, presence, comp, gainNode };
         }
 
-        const { ctx, highpass, lowpass, presence } = videoAudioNodesRef.current;
+        const { ctx, highpass, lowpass, warmth, presence, comp, gainNode } = videoAudioNodesRef.current;
         if (isPlaying && ctx.state === 'suspended') {
           ctx.resume().catch(() => {});
         }
-        if (level === 'light') {
-          highpass.frequency.value = 95;
-          lowpass.frequency.value = 12000;
-          presence.frequency.value = 3000;
-          presence.gain.value = 2;
-        } else if (level === 'medium') {
-          highpass.frequency.value = 125;
-          lowpass.frequency.value = 9500;
-          presence.frequency.value = 2800;
-          presence.gain.value = 3.5;
-        } else if (level === 'strong') {
-          highpass.frequency.value = 155;
-          lowpass.frequency.value = 7800;
-          presence.frequency.value = 2600;
-          presence.gain.value = 5;
-        } else {
-          highpass.frequency.value = 20;
-          lowpass.frequency.value = 20000;
-          presence.gain.value = 0;
-        }
+        highpass.frequency.value =
+          denoise === 'strong' ? 155 : denoise === 'medium' ? 125 : denoise === 'light' ? 95 : (voiceEnh !== 'none' ? 85 : 20);
+        lowpass.frequency.value =
+          denoise === 'strong' ? 7800 : denoise === 'medium' ? 9500 : denoise === 'light' ? 12000 : 20000;
+
+        warmth.gain.value = voiceEnh === 'studio' ? 2.5 : voiceEnh === 'natural' ? 1.5 : 0;
+
+        let presGain = denoise === 'strong' ? 5 : denoise === 'medium' ? 3.5 : denoise === 'light' ? 2 : 0;
+        if (voiceEnh === 'studio') presGain = Math.max(presGain, 5.5);
+        else if (voiceEnh === 'natural') presGain = Math.max(presGain, 3);
+        presence.frequency.value = 2800;
+        presence.gain.value = presGain;
+
+        comp.threshold.value = voiceEnh === 'studio' ? -22 : voiceEnh === 'natural' ? -16 : -6;
+        comp.ratio.value = voiceEnh === 'studio' ? 4 : voiceEnh === 'natural' ? 2.5 : 1;
+        gainNode.gain.value = desiredGain;
       } catch (e) {}
-    }, [activeClip?.denoiseLevel, isPlaying]);
+    }, [activeClip?.denoiseLevel, activeClip?.voiceEnhance, activeClip?.volume, currentTime, isPlaying]);
 
     useEffect(() => {
       const onPreviewTransition = (e) => {
@@ -727,10 +736,15 @@ export default function Player({
       }
       const rawClipVol = activeClip?.volume !== undefined ? activeClip.volume : 1.0;
       const baseClipVol = evaluateKeyframes(activeClip?.keyframes?.volume, elapsedClip, rawClipVol);
+      const targetClipGain = clipMuted ? 0 : Math.min(4.0, Math.max(0, baseClipVol * vFadeFactor));
+      activeVideoGainRef.current = targetClipGain > 1.0 ? targetClipGain : 1.0;
+      if (videoAudioNodesRef.current?.gainNode) {
+        videoAudioNodesRef.current.gainNode.gain.value = activeVideoGainRef.current;
+      }
       videoRef.current.muted = clipMuted;
       videoRef.current.volume = clipMuted
         ? 0
-        : Math.min(1, Math.max(0, baseClipVol * vFadeFactor));
+        : Math.min(1, Math.max(0, targetClipGain));
 
       const isNewClip = prevClipIdRef.current !== activeClip.id;
       prevClipIdRef.current = activeClip.id;
@@ -1218,16 +1232,28 @@ export default function Player({
         className="relative flex-1 flex flex-col bg-[#090b10] overflow-hidden p-3 select-none"
       >
         {/* Hidden Independent Audio Track Player */}
-        {(audioTracks.length > 0 ? audioTracks : [{ id: 'atrack_1', name: 'Áudio 1', muted: false }]).map((tr, idx) => (
-          <AudioTrackChannel
-            key={tr.id}
-            track={tr}
-            clips={effectiveAudioList.filter(ac => (ac.audioTrackId || (audioTracks[0]?.id || 'atrack_1')) === tr.id || (idx === 0 && !ac.audioTrackId))}
-            currentTime={currentTime}
-            isPlaying={isPlaying}
-            audioVolume={audioVolume}
-          />
-        ))}
+        {(() => {
+          const isSpeechActive = Boolean(
+            activeClip &&
+            !isImageClip(activeClip) &&
+            !muteOriginal &&
+            activeClipTrack?.muted !== true &&
+            activeClip?.muted !== true &&
+            activeClip?.audioExtracted !== true
+          );
+          const duckFactor = (autoDucking > 0 && isSpeechActive) ? autoDucking : 1.0;
+          return (audioTracks.length > 0 ? audioTracks : [{ id: 'atrack_1', name: 'Áudio 1', muted: false }]).map((tr, idx) => (
+            <AudioTrackChannel
+              key={tr.id}
+              track={tr}
+              clips={effectiveAudioList.filter(ac => (ac.audioTrackId || (audioTracks[0]?.id || 'atrack_1')) === tr.id || (idx === 0 && !ac.audioTrackId))}
+              currentTime={currentTime}
+              isPlaying={isPlaying}
+              audioVolume={audioVolume}
+              duckFactor={duckFactor}
+            />
+          ));
+        })()}
 
         {/* Real-time Hardware Video Sharpening Convolution Filters */}
         <svg className="absolute w-0 h-0 pointer-events-none opacity-0" aria-hidden="true">

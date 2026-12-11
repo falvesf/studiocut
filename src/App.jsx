@@ -103,6 +103,7 @@ export default function App() {
   const [selectedAudioClipId, setSelectedAudioClipId] = useState(null);
   const [audioVolume, setAudioVolume] = useState(1.0);
   const [audioLoop, setAudioLoop] = useState(false);
+  const [autoDucking, setAutoDucking] = useState(0);
 
   // Filters & Subtitles
   const [enhancement, setEnhancement] = useState('none');
@@ -1476,6 +1477,7 @@ export default function App() {
           audioClips,
           audioVolume,
           audioLoop,
+          autoDucking,
           enhancement,
           verticalAspect,
           transitions,
@@ -1737,6 +1739,7 @@ export default function App() {
           audioTracks={audioTracks}
           audioTrack={audioTrack}
           audioVolume={audioVolume}
+          autoDucking={autoDucking}
           setSelectedAudioClipId={handleSelectAudioClip}
           transitions={transitions}
         />
@@ -1946,6 +1949,8 @@ export default function App() {
                 setAudioVolume={setAudioVolume}
                 audioLoop={audioLoop}
                 setAudioLoop={setAudioLoop}
+                autoDucking={autoDucking}
+                setAutoDucking={setAutoDucking}
                 videoPath={videoPath}
                 clips={clips}
                 setClips={setClips}
