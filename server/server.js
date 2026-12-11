@@ -72,6 +72,7 @@ try {
   probeCache = {};
 }
 const pendingThumbs = new Map();
+const pendingWaveforms = new Map();
 console.log(`[StudioCut] Diretório de dados do usuário: ${USER_DATA_DIR}`);
 
 const app = express();
@@ -315,6 +316,94 @@ app.get('/api/thumb', async (req, res) => {
     res.status(404).end();
   } catch {
     res.status(500).end();
+  }
+});
+
+// Fast cached audio waveform peaks for long MP3s and video clips (avoids browser OOM on decodeAudioData)
+app.get('/api/waveform', async (req, res) => {
+  const urlParam = String(req.query.url || '').trim();
+  const buckets = Math.max(40, Math.min(400, Number(req.query.buckets) || 240));
+  const resolved = resolveInputMediaPath(urlParam);
+  if (!resolved) return res.json({ peaks: [] });
+
+  try {
+    const stat = fs.statSync(resolved);
+    const key = crypto.createHash('md5').update(`${resolved}:${stat.size}:${stat.mtimeMs}:${buckets}`).digest('hex') + '.wf.json';
+    const wfPath = path.join(THUMBS_DIR, key);
+
+    if (fs.existsSync(wfPath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000');
+      return res.sendFile(wfPath);
+    }
+
+    if (!pendingWaveforms.has(key)) {
+      const job = (async () => {
+        const fname = path.basename(resolved);
+        let hasAudio = true;
+        const cachedProbe = probeCache[fname];
+        if (cachedProbe && cachedProbe.size === stat.size && cachedProbe.mtimeMs === stat.mtimeMs && cachedProbe.info) {
+          hasAudio = !!cachedProbe.info.hasAudio;
+        } else {
+          try {
+            const info = await probeMedia(resolved);
+            hasAudio = !!info.hasAudio;
+          } catch {}
+        }
+
+        if (!hasAudio) {
+          fs.writeFileSync(wfPath, JSON.stringify({ peaks: [] }));
+          return { peaks: [] };
+        }
+
+        return await new Promise((resolve) => {
+          const ff = spawn(getFFmpegPath(), [
+            '-i', resolved,
+            '-vn', '-ac', '1', '-ar', '2000', '-f', 'f32le', 'pipe:1'
+          ]);
+          const chunks = [];
+          ff.stdout.on('data', (d) => chunks.push(d));
+          ff.on('close', () => {
+            try {
+              const buf = Buffer.concat(chunks);
+              const totalFloats = Math.floor(buf.length / 4);
+              if (totalFloats === 0) {
+                const empty = { peaks: [] };
+                fs.writeFileSync(wfPath, JSON.stringify(empty));
+                return resolve(empty);
+              }
+              const blockSize = Math.max(1, Math.floor(totalFloats / buckets));
+              const peaks = [];
+              let globalMax = 0.001;
+              for (let i = 0; i < buckets; i++) {
+                const startIdx = i * blockSize;
+                const endIdx = Math.min(totalFloats, startIdx + blockSize);
+                const stride = Math.max(1, Math.floor((endIdx - startIdx) / 48));
+                let max = 0;
+                for (let j = startIdx; j < endIdx; j += stride) {
+                  const v = Math.abs(buf.readFloatLE(j * 4));
+                  if (v > max) max = v;
+                }
+                if (max > globalMax) globalMax = max;
+                peaks.push(max);
+              }
+              const normalized = peaks.map(p => Number(Math.min(1, p / globalMax).toFixed(3)));
+              const payload = { peaks: normalized };
+              fs.writeFileSync(wfPath, JSON.stringify(payload));
+              resolve(payload);
+            } catch {
+              resolve({ peaks: [] });
+            }
+          });
+        });
+      })().finally(() => pendingWaveforms.delete(key));
+      pendingWaveforms.set(key, job);
+    }
+
+    const result = await pendingWaveforms.get(key);
+    res.setHeader('Cache-Control', 'public, max-age=31536000');
+    res.json(result);
+  } catch {
+    res.json({ peaks: [] });
   }
 });
 

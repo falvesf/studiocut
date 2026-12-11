@@ -40,13 +40,13 @@ import { TRANSITIONS_CATALOG } from '../utils/transitionsCatalog.js';
 import { extractWaveformPeaks } from '../utils/waveformHelper.js';
 import { evaluateKeyframes } from '../utils/keyframeHelper.js';
 
-function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, volumeKeyframes = [], fadeIn = 0, fadeOut = 0, speed = 1 }) {
+function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, volumeKeyframes = [], fadeIn = 0, fadeOut = 0, speed = 1, variant = 'audio' }) {
   const [peaks, setPeaks] = useState([]);
 
   useEffect(() => {
     let active = true;
     if (!url) return;
-    extractWaveformPeaks(url, 140).then((p) => {
+    extractWaveformPeaks(url, 240).then((p) => {
       if (active && Array.isArray(p)) setPeaks(p);
     });
     return () => { active = false; };
@@ -79,7 +79,8 @@ function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, 
           ? evaluateKeyframes(volumeKeyframes, barLocalTime, volume)
           : volume;
         const scaledAmp = Math.min(1, amp * Math.min(1.8, Math.max(0.05, barVol)));
-        const h = Math.max(3, scaledAmp * 88);
+        const maxH = variant === 'video' ? 52 : 88;
+        const h = Math.max(3, scaledAmp * maxH);
         const y = 100 - h;
         return (
           <rect
@@ -89,13 +90,13 @@ function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, 
             width={Math.max(2, barW * 0.7)}
             height={h}
             rx={1}
-            fill="rgba(52, 211, 153, 0.55)"
+            fill={variant === 'video' ? 'rgba(56, 189, 248, 0.35)' : 'rgba(52, 211, 153, 0.55)'}
           />
         );
       })}
 
       {/* Fade-in shaded triangle */}
-      {fadeInPct > 0.5 && (
+      {variant === 'audio' && fadeInPct > 0.5 && (
         <polygon
           points={`0,100 0,0 ${fadeInPct * 10},0`}
           fill="rgba(15, 23, 42, 0.65)"
@@ -103,7 +104,7 @@ function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, 
       )}
 
       {/* Fade-out shaded triangle */}
-      {fadeOutPct > 0.5 && (
+      {variant === 'audio' && fadeOutPct > 0.5 && (
         <polygon
           points={`${1000 - fadeOutPct * 10},0 1000,0 1000,100`}
           fill="rgba(15, 23, 42, 0.65)"
@@ -111,15 +112,17 @@ function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, 
       )}
 
       {/* Volume horizontal indicator line */}
-      <line
-        x1="0"
-        y1={volY}
-        x2="1000"
-        y2={volY}
-        stroke="rgba(251, 191, 36, 0.85)"
-        strokeWidth="2"
-        strokeDasharray="6 4"
-      />
+      {variant === 'audio' && (
+        <line
+          x1="0"
+          y1={volY}
+          x2="1000"
+          y2={volY}
+          stroke="rgba(251, 191, 36, 0.85)"
+          strokeWidth="2"
+          strokeDasharray="6 4"
+        />
+      )}
     </svg>
   );
 }
@@ -2874,7 +2877,19 @@ export default function Timeline({
                           </div>
 
                           {/* Clip Body Content (Drag handle indicator) */}
-                          <div className="flex-1 px-1.5 flex flex-col justify-between h-full py-1 min-w-0 pointer-events-none overflow-hidden">
+                          <div className="relative flex-1 px-1.5 flex flex-col justify-between h-full py-1 min-w-0 pointer-events-none overflow-hidden">
+                            {clip.clipType !== 'image' && !clip.layerRole && !clip.shapeConfig && !clip.muted && !clip.audioExtracted && clip.videoUrl && (
+                              <AudioClipWaveform
+                                url={clip.videoUrl}
+                                start={clip.start || 0}
+                                end={clip.end || 0}
+                                duration={0}
+                                volume={clip.volume ?? 1}
+                                volumeKeyframes={clip.keyframes?.volume || []}
+                                speed={clip.speed || 1}
+                                variant="video"
+                              />
+                            )}
                             <div className="flex items-center justify-between text-[10px]">
                               <div className="flex items-center gap-1 min-w-0">
                                 <Move className="w-2.5 h-2.5 text-slate-400 opacity-60 shrink-0" />
