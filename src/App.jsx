@@ -1096,6 +1096,24 @@ export default function App() {
     else setTargetAspect('custom');
   };
 
+  // Shift clips on targetTrackId at/after insertAt only by the amount needed to avoid overlap
+  const shiftClipsForInsertion = (prevClips, targetTrackId, insertAt, insertDur) => {
+    const cleaned = prevClips.filter(c => c.end > 0);
+    const afterClips = cleaned.filter(
+      c => (c.trackId || 'track_1') === targetTrackId && (c.timelineStart || 0) >= insertAt - 0.05
+    );
+    if (afterClips.length === 0) return cleaned;
+    const nextClipStart = Math.min(...afterClips.map(c => c.timelineStart || 0));
+    const neededShift = Math.max(0, (insertAt + insertDur) - nextClipStart);
+    if (neededShift <= 0.001) return cleaned;
+    return cleaned.map(c => {
+      if ((c.trackId || 'track_1') === targetTrackId && (c.timelineStart || 0) >= insertAt - 0.05) {
+        return { ...c, timelineStart: (c.timelineStart || 0) + neededShift };
+      }
+      return c;
+    });
+  };
+
   // Add video or image from Media Pool at the playhead on the active/selected track
   const handleAddClipToTimeline = (mediaItem) => {
     const isProjectEmpty = !videoUrl || clips.length === 0 || (clips.length === 1 && clips[0].end === 0);
@@ -1174,15 +1192,10 @@ export default function App() {
         probeImg.src = mediaItem.url;
       }
     } else {
-      setClips(prev => {
-        const cleaned = prev.filter(c => c.end > 0).map(c => {
-          if ((c.trackId || 'track_1') === targetTrackId && (c.timelineStart || 0) >= insertAt - 0.05) {
-            return { ...c, timelineStart: (c.timelineStart || 0) + clipDur };
-          }
-          return c;
-        });
-        return [...cleaned, newClip];
-      });
+      setClips(prev => [
+        ...shiftClipsForInsertion(prev, targetTrackId, insertAt, clipDur),
+        newClip
+      ]);
       setSelectedClipId(newClip.id);
       setSelectedClipIds([newClip.id]);
       setCurrentTime(insertAt + clipDur);
@@ -1266,15 +1279,10 @@ export default function App() {
         applyFirstMediaAspect(first.width, first.height);
       }
     } else {
-      setClips(prev => {
-        const cleaned = prev.filter(c => c.end > 0).map(c => {
-          if ((c.trackId || 'track_1') === targetTrackId && (c.timelineStart || 0) >= startAt - 0.05) {
-            return { ...c, timelineStart: (c.timelineStart || 0) + totalBatchDur };
-          }
-          return c;
-        });
-        return [...cleaned, ...batchClips];
-      });
+      setClips(prev => [
+        ...shiftClipsForInsertion(prev, targetTrackId, startAt, totalBatchDur),
+        ...batchClips
+      ]);
       setSelectedClipId(batchClips[0].id);
       setSelectedClipIds([batchClips[0].id]);
       setCurrentTime(startAt + totalBatchDur);

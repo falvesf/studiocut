@@ -407,16 +407,38 @@ app.get('/api/waveform', async (req, res) => {
   }
 });
 
-// Delete media file from uploads directory
+// Delete media file from uploads directory & clear dedup/probe caches
 app.delete('/api/media/:filename', (req, res) => {
   try {
     const filename = path.basename(req.params.filename);
     const targetPath = path.join(UPLOADS_DIR, filename);
+
+    // Clean from _media_index.json so re-importing the same source file re-transcodes fresh
+    try {
+      const mediaIndex = loadMediaIndex();
+      let indexChanged = false;
+      for (const [hash, entry] of Object.entries(mediaIndex)) {
+        if (entry && (entry.filename === filename || entry.path === targetPath)) {
+          delete mediaIndex[hash];
+          indexChanged = true;
+        }
+      }
+      if (indexChanged) saveMediaIndex(mediaIndex);
+    } catch {}
+
+    // Clean from probeCache
+    try {
+      if (probeCache[filename]) {
+        delete probeCache[filename];
+        fs.writeFileSync(PROBE_CACHE_FILE, JSON.stringify(probeCache));
+      }
+    } catch {}
+
     if (fs.existsSync(targetPath)) {
       fs.unlinkSync(targetPath);
       res.json({ success: true, message: 'Arquivo excluído com sucesso.' });
     } else {
-      res.status(404).json({ error: 'Arquivo não encontrado.' });
+      res.json({ success: true, message: 'Registro removido do índice.' });
     }
   } catch (err) {
     res.status(500).json({ error: err.message });

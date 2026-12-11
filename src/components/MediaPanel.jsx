@@ -270,14 +270,25 @@ export default function MediaPanel({
     const label = item.name || item.filename || 'mídia';
     const confirmed = await showConfirm({
       title: 'Remover Mídia do Projeto',
-      message: `Deseja remover "${label}" do banco de mídias deste projeto?`,
+      message: `Deseja remover "${label}" permanentemente do projeto e do servidor? (Você poderá reimportá-la do zero depois.)`,
       confirmText: 'Remover',
       cancelText: 'Cancelar',
       variant: 'danger'
     });
     if (!confirmed) return;
+
+    const fname = item.filename || (item.url ? decodeURIComponent(String(item.url).split('/media/').pop().split('?')[0]) : '');
+    if (fname) {
+      try {
+        await fetch(`/api/media/${encodeURIComponent(fname)}`, { method: 'DELETE' });
+      } catch {}
+    }
+
     setMediaList((prev) =>
       prev.filter((m) => m.id !== item.id && m.url !== item.url)
+    );
+    setAllLibraryMedia((prev) =>
+      prev.filter((m) => m.id !== item.id && m.url !== item.url && (!fname || m.filename !== fname))
     );
   };
 
@@ -423,6 +434,17 @@ export default function MediaPanel({
                     <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-slate-200 font-mono text-[8px]">
                       {item.type === 'audio' || item.type === 'video' ? formatHMS(item.duration || 0) : 'IMG'}
                     </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteMedia(item);
+                      }}
+                      className="absolute top-1 right-1 p-1 rounded bg-slate-950/80 hover:bg-rose-600 text-slate-300 hover:text-white transition cursor-pointer"
+                      title="Excluir arquivo do servidor"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
                   </div>
                   <div className="p-1.5 space-y-1.5">
                     <p className="text-[10px] font-semibold text-slate-200 truncate" title={item.name || item.filename}>
