@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Subtitles,
   Sparkles,
@@ -44,6 +44,46 @@ export default function SubtitlesPanel({
   const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
   const [fontSearch, setFontSearch] = useState('');
   const [savedFontBeforeHover, setSavedFontBeforeHover] = useState(null);
+  const textareaRefs = useRef({});
+
+  const applyInlineFormat = (sub, mode) => {
+    const el = textareaRefs.current[sub.id];
+    const text = sub.text || '';
+    const hasSel = el && typeof el.selectionStart === 'number' && el.selectionStart !== el.selectionEnd;
+    const selStart = hasSel ? el.selectionStart : 0;
+    const selEnd = hasSel ? el.selectionEnd : text.length;
+    const before = text.slice(0, selStart);
+    const target = text.slice(selStart, selEnd);
+    const after = text.slice(selEnd);
+
+    let formatted = target;
+    if (mode === 'normal') {
+      formatted = target.replace(/<\/?[biu]>/gi, '');
+      if (!hasSel) {
+        updateSubText(sub.id, formatted);
+        updateActiveStyle(prev => ({ ...prev, bold: false, italic: false, underline: false }));
+        return;
+      }
+    } else {
+      const openTag = `<${mode}>`;
+      const closeTag = `</${mode}>`;
+      const tagRegex = new RegExp(`^<${mode}>([\\s\\S]*)</${mode}>$`, 'i');
+      if (tagRegex.test(target)) {
+        formatted = target.replace(tagRegex, '$1');
+      } else {
+        formatted = `${openTag}${target}${closeTag}`;
+      }
+    }
+
+    const nextText = `${before}${formatted}${after}`;
+    updateSubText(sub.id, nextText);
+    if (el) {
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(before.length, before.length + formatted.length);
+      });
+    }
+  };
 
   const selectedSub = subtitles.find(s => s.id === selectedSubtitleId) || null;
   const activeStyle = selectedSub ? { ...subtitleStyle, ...(selectedSub.style || {}) } : subtitleStyle;
@@ -499,7 +539,7 @@ export default function SubtitlesPanel({
               </>
             )}
           </div>
-          <div className="flex items-end gap-1.5">
+          <div className="flex items-end gap-1">
             <button
               type="button"
               onClick={() => updateActiveStyle(prev => ({ ...prev, bold: !(prev.bold ?? true) }))}
@@ -508,8 +548,33 @@ export default function SubtitlesPanel({
                   ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200'
                   : 'bg-slate-800 border-slate-700 text-slate-400'
               }`}
+              title="Negrito no bloco"
             >
-              Negrito
+              N
+            </button>
+            <button
+              type="button"
+              onClick={() => updateActiveStyle(prev => ({ ...prev, italic: !prev.italic }))}
+              className={`flex-1 py-1.5 rounded-lg border text-[11px] italic font-semibold cursor-pointer transition ${
+                activeStyle.italic
+                  ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-400'
+              }`}
+              title="Itálico no bloco"
+            >
+              I
+            </button>
+            <button
+              type="button"
+              onClick={() => updateActiveStyle(prev => ({ ...prev, underline: !prev.underline }))}
+              className={`flex-1 py-1.5 rounded-lg border text-[11px] underline font-semibold cursor-pointer transition ${
+                activeStyle.underline
+                  ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-400'
+              }`}
+              title="Sublinhado no bloco"
+            >
+              S
             </button>
             <button
               type="button"
@@ -519,6 +584,7 @@ export default function SubtitlesPanel({
                   ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200'
                   : 'bg-slate-800 border-slate-700 text-slate-400'
               }`}
+              title="Tudo Maiúsculas"
             >
               AA
             </button>
@@ -998,7 +1064,7 @@ export default function SubtitlesPanel({
                       step="0.1"
                       value={Number(sub.start.toFixed(1))}
                       onChange={(e) => updateSubTiming(sub.id, 'start', e.target.value)}
-                      className="w-12 bg-slate-800 text-slate-200 px-1 py-0.5 rounded border border-slate-700 text-center"
+                      className="w-16 bg-slate-800 text-slate-200 px-1 py-0.5 rounded border border-slate-700 text-center"
                     />
                     <span>→</span>
                     <input
@@ -1006,7 +1072,7 @@ export default function SubtitlesPanel({
                       step="0.1"
                       value={Number(sub.end.toFixed(1))}
                       onChange={(e) => updateSubTiming(sub.id, 'end', e.target.value)}
-                      className="w-12 bg-slate-800 text-slate-200 px-1 py-0.5 rounded border border-slate-700 text-center"
+                      className="w-16 bg-slate-800 text-slate-200 px-1 py-0.5 rounded border border-slate-700 text-center"
                     />
                   </div>
 
@@ -1028,7 +1094,47 @@ export default function SubtitlesPanel({
                   </div>
                 </div>
 
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => { e.stopPropagation(); applyInlineFormat(sub, 'b'); }}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-600/40 border border-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer"
+                    title="Selecionar trecho e aplicar/remover Negrito (<b>)"
+                  >
+                    B
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => { e.stopPropagation(); applyInlineFormat(sub, 'i'); }}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-600/40 border border-slate-700 text-[10px] italic font-semibold text-slate-200 cursor-pointer"
+                    title="Selecionar trecho e aplicar/remover Itálico (<i>)"
+                  >
+                    I
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => { e.stopPropagation(); applyInlineFormat(sub, 'u'); }}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-600/40 border border-slate-700 text-[10px] underline font-semibold text-slate-200 cursor-pointer"
+                    title="Selecionar trecho e aplicar/remover Sublinhado (<u>)"
+                  >
+                    S
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => { e.stopPropagation(); applyInlineFormat(sub, 'normal'); }}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-300 cursor-pointer"
+                    title="Texto Normal (remover negrito/itálico/sublinhado da seleção)"
+                  >
+                    Normal
+                  </button>
+                </div>
+
                 <textarea
+                  ref={(el) => { if (el) textareaRefs.current[sub.id] = el; }}
                   rows="2"
                   value={sub.text}
                   onChange={(e) => updateSubText(sub.id, e.target.value)}

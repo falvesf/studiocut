@@ -1420,9 +1420,18 @@ export default function Timeline({
     const pxPerSec = rect.width / timelineViewDuration;
     const snapThresholdSec = 10 / Math.max(1, pxPerSec);
     const snapTargets = getSnapPoints(sub.id);
+    const scrollEl = trackAreaRef.current;
+    const startScrollLeft = scrollEl ? scrollEl.scrollLeft : 0;
+    setLockedViewDuration(timelineViewDuration);
 
     const onPointerMove = (moveEvent) => {
-      const deltaTime = (moveEvent.clientX - startX) / pxPerSec;
+      if (scrollEl && scrollEl.scrollWidth > scrollEl.clientWidth) {
+        const sRect = scrollEl.getBoundingClientRect();
+        if (moveEvent.clientX < sRect.left + 40) scrollEl.scrollLeft = Math.max(0, scrollEl.scrollLeft - 18);
+        else if (moveEvent.clientX > sRect.right - 40) scrollEl.scrollLeft += 18;
+      }
+      const scrollDelta = scrollEl ? (scrollEl.scrollLeft - startScrollLeft) : 0;
+      const deltaTime = ((moveEvent.clientX - startX) + scrollDelta) / pxPerSec;
       let guide = null;
       let nextVal = 0;
       if (edge === 'left') {
@@ -2737,7 +2746,8 @@ export default function Timeline({
                 const sStart = Math.max(0, sub.start || 0);
                 const sDur = Math.max(0.2, (sub.end || sStart + 2) - sStart);
                 const leftPct = Math.max(0, Math.min(100, (sStart / timelineViewDuration) * 100));
-                const widthPct = Math.max(1.5, Math.min(100 - leftPct, (sDur / timelineViewDuration) * 100));
+                const widthPct = Math.max(0.15, Math.min(100 - leftPct, (sDur / timelineViewDuration) * 100));
+                const plainSubText = (sub.text || 'Texto').replace(/<\/?[biu]>/gi, '');
                 const isSelected = sub.id === selectedSubtitleId;
                 const lane = laneMap.get(sub.id) || 0;
                 const laneHeightPct = 100 / Math.min(2, totalLanes);
@@ -2757,6 +2767,7 @@ export default function Timeline({
                     style={{
                       left: `${leftPct}%`,
                       width: `${widthPct}%`,
+                      minWidth: '18px',
                       top: totalLanes > 1 ? `calc(${topPct}% + 2px)` : '4px',
                       height: totalLanes > 1 ? `calc(${laneHeightPct}% - 4px)` : 'calc(100% - 8px)'
                     }}
@@ -2765,7 +2776,7 @@ export default function Timeline({
                         ? 'bg-purple-900/90 border-2 border-purple-400 shadow-[0_0_12px_rgba(192,132,252,0.45)] z-20'
                         : 'bg-gradient-to-r from-purple-900/75 to-indigo-900/75 border border-purple-500/50 hover:border-purple-400 z-10'
                     }`}
-                    title={`${sub.text} (${sStart.toFixed(1)}s - ${(sStart + sDur).toFixed(1)}s)`}
+                    title={`${plainSubText} (${sStart.toFixed(1)}s - ${(sStart + sDur).toFixed(1)}s)`}
                   >
                     {/* Left trim handle */}
                     <div
@@ -2774,7 +2785,7 @@ export default function Timeline({
                     />
                     <div className="flex-1 px-1.5 flex items-center justify-between gap-1 min-w-0">
                       <span className="text-[10px] font-bold text-purple-100 truncate">
-                        {sub.text || 'Texto'}
+                        {plainSubText}
                       </span>
                       <span className="text-[9px] font-mono text-purple-200/80 shrink-0 hidden sm:inline">
                         {sDur.toFixed(1)}s
