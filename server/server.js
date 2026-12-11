@@ -1752,12 +1752,17 @@ app.post('/api/google-auth/sync', async (req, res) => {
   }
 });
 
-app.post('/api/google-auth/import-local', (req, res) => {
+app.post('/api/google-auth/import-local', async (req, res) => {
   try {
     const active = googleDrive.getActiveAccount();
     if (!active) {
       return res.status(400).json({ error: 'Conecte uma conta Google primeiro.' });
     }
+    // Pull latest remote files from Drive first so older local copies never overwrite newer cloud versions
+    try {
+      await googleDrive.syncNow(getSyncDirs);
+    } catch {}
+
     const sources = [DEFAULT_DATA_DIR];
     try {
       if (fs.existsSync(WORKSPACE_CONFIG_FILE)) {
@@ -1781,6 +1786,10 @@ app.post('/api/google-auth/import-local', (req, res) => {
           const dp = path.join(destDir, entry.name);
           if (!fs.existsSync(dp)) {
             fs.copyFileSync(sp, dp);
+            try {
+              const st = fs.statSync(sp);
+              fs.utimesSync(dp, st.atime, st.mtime);
+            } catch {}
             copiedCount++;
           }
         }
