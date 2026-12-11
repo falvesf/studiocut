@@ -1343,6 +1343,14 @@ export function executeRender({
     const audioClipInputIndices = [];
     activeAudioClips.forEach((ac) => {
       audioClipInputIndices.push(nextInputIdx++);
+      const aStart = Math.max(0, Number(ac.start) || 0);
+      const aEnd = Number(ac.end || ac.duration || 0);
+      if (aStart > 0.01) {
+        args.push('-ss', aStart.toFixed(3));
+      }
+      if (aEnd > aStart) {
+        args.push('-t', (aEnd - aStart).toFixed(3));
+      }
       args.push('-i', ac.path);
     });
 
@@ -1438,7 +1446,7 @@ export function executeRender({
     const buildEnhancePreScale = (mode) => {
       if (mode === 'whatsapp_turbo') return 'deblock=filter=strong:block=8,hqdn3d=4.0:3.0:6.0:4.5';
       if (mode === 'super_1080p') return 'deblock=filter=weak:block=8,hqdn3d=2.2:1.6:3.5:2.5';
-      if (mode === 'denoise') return 'deblock=filter=weak:block=8,hqdn3d=4.0:3.0:6.0:4.5';
+      if (mode === 'denoise') return 'hqdn3d=3.0:2.0:4.0:3.0';
       if (mode === 'cas_rtx') return 'deblock=filter=weak:block=8';
       return '';
     };
@@ -1941,7 +1949,6 @@ export function executeRender({
       const aDurOut = aEnd > aStart ? (aEnd - aStart) / aSpeed : 0;
 
       const chain = [
-        `atrim=start=${aStart}${aEnd > aStart ? `:end=${aEnd}` : ''}`,
         'asetpts=PTS-STARTPTS',
         'aresample=48000:async=1',
         'aformat=sample_fmts=fltp:channel_layouts=stereo'
