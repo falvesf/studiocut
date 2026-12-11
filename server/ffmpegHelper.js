@@ -1506,12 +1506,15 @@ export function executeRender({
 
       if (c.blurBg) {
         const blurAmt = Math.max(5, Math.min(50, Math.round(c.blurAmount || 25)));
+        const blurW = Math.max(120, Math.round(targetCanvasW / 4 / 2) * 2);
+        const blurH = Math.max(120, Math.round(targetCanvasH / 4 / 2) * 2);
+        const scaledBlur = Math.max(2, Math.round(blurAmt / 4));
         const preLabel = `pre_v${idx}`;
         const bgSub = `bgsub_${idx}`;
         const fgSub = `fgsub_${idx}`;
         filterParts.push(`[${vSrc}:v]${vFilters}[${preLabel}]`);
         filterParts.push(`[${preLabel}]split=2[${bgSub}_in][${fgSub}_in]`);
-        filterParts.push(`[${bgSub}_in]scale=${targetCanvasW}:${targetCanvasH}:force_original_aspect_ratio=increase,crop=${targetCanvasW}:${targetCanvasH},boxblur=${blurAmt}:5,eq=brightness=-0.08,setsar=1[${bgSub}]`);
+        filterParts.push(`[${bgSub}_in]scale=${blurW}:${blurH}:force_original_aspect_ratio=increase,crop=${blurW}:${blurH},boxblur=${scaledBlur}:2,scale=${targetCanvasW}:${targetCanvasH}:flags=bilinear,eq=brightness=-0.08,setsar=1[${bgSub}]`);
 
         let fgChain = preEnhance ? `${preEnhance},` : '';
         fgChain += `scale=w='if(gt(a,${targetCanvasW}/${targetCanvasH}),max(16,round(${targetCanvasW}*${factor}/2)*2),-2)':h='if(gt(a,${targetCanvasW}/${targetCanvasH}),-2,max(16,round(${targetCanvasH}*${factor}/2)*2))':flags=lanczos`;
