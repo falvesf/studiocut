@@ -909,6 +909,66 @@ app.post('/api/render', async (req, res) => {
   }
 });
 
+// Remix / Merge selected clips into a single unified MP4 media file
+app.post('/api/remix-clips', async (req, res) => {
+  try {
+    const {
+      clips = [],
+      aspectRatio = '16:9',
+      customAspectWidth,
+      customAspectHeight,
+      resolution = '1080p',
+      name
+    } = req.body || {};
+
+    if (!Array.isArray(clips) || clips.length < 2) {
+      return res.status(400).json({ error: 'Selecione pelo menos 2 trechos para remixar.' });
+    }
+
+    const firstValid = clips.find(c => c.videoPath && fs.existsSync(c.videoPath));
+    if (!firstValid) {
+      return res.status(400).json({ error: 'Nenhum arquivo de mídia válido encontrado nos trechos selecionados.' });
+    }
+
+    const rawName = String(name || `Remix_${Date.now()}`)
+      .trim()
+      .replace(/\.mp4$/i, '')
+      .replace(/[\\/:*?"<>|]+/g, '_');
+    const outFilename = `${rawName}.mp4`;
+    const outputVideo = path.join(UPLOADS_DIR, outFilename);
+
+    const result = await executeRender({
+      inputVideo: firstValid.videoPath,
+      clips,
+      audioClips: [],
+      subtitles: [],
+      aspectRatio,
+      customAspectWidth,
+      customAspectHeight,
+      resolution,
+      outputFormat: 'mp4',
+      outputVideo
+    });
+
+    const info = await probeMedia(result.outputPath);
+    return res.json({
+      success: true,
+      media: {
+        name: outFilename,
+        url: `/uploads/${outFilename}`,
+        path: result.outputPath,
+        type: 'video',
+        duration: info.duration || 0,
+        width: info.width || 0,
+        height: info.height || 0
+      }
+    });
+  } catch (err) {
+    console.error('Erro ao remixar trechos:', err);
+    return res.status(500).json({ error: err.message || 'Erro ao remixar trechos' });
+  }
+});
+
 // ============================================================
 // FREE ONLINE STOCK MEDIA SEARCH & IMPORT (Openverse, Wikimedia, optional Pixabay)
 // ============================================================

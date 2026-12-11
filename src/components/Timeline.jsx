@@ -169,7 +169,9 @@ export default function Timeline({
   transitions = { fadeIn: 0, fadeOut: 0 },
   setTransitions = () => {},
   zoomLevel: propZoomLevel,
-  setZoomLevel: propSetZoomLevel
+  setZoomLevel: propSetZoomLevel,
+  onRemixClips = null,
+  isRemixing = false
 }) {
   const containerRef = useRef(null);
   const { showAlert, showConfirm } = useDialog();
@@ -179,6 +181,7 @@ export default function Timeline({
   const timelineContentRef = useRef(null);
   const isDraggingScrubber = useRef(false);
   const isDraggingTrim = useRef(null); // { clipId, edge: 'left' | 'right' }
+  const justFinishedMarqueeRef = useRef(false);
 
   // CapCut Zoom Level (0.5x to 25.0x, default 1.0x fit)
   const [localZoomLevel, setLocalZoomLevel] = useState(1.0);
@@ -631,7 +634,10 @@ export default function Timeline({
 
     const onPointerUp = () => {
       setMarqueeBox(null);
-      if (!moved && !additive) {
+      if (moved) {
+        justFinishedMarqueeRef.current = true;
+        setTimeout(() => { justFinishedMarqueeRef.current = false; }, 80);
+      } else if (!additive) {
         setSelectedClipIds([]);
       }
       window.removeEventListener('pointermove', onPointerMove);
@@ -645,6 +651,11 @@ export default function Timeline({
   // Drag and Drop Engine for moving clips in time and across tracks (with auto-create new layer on drag up)
   const handleClipDragStart = (e, clip) => {
     if (e.button !== 0 || isDraggingTrim.current || isResizingTransition.current) return;
+    if (e.altKey) {
+      // Allow Alt+Drag anywhere (even starting over a clip) to draw a marquee selection box
+      handleMarqueeStart(e);
+      return;
+    }
     e.stopPropagation();
 
     setSelectedAudioClipId(null);
@@ -993,7 +1004,7 @@ export default function Timeline({
     const magnetic = isTrackMagnetic(trackId);
     const origTimelineEnd = origTimelineStart + (origEnd - origStart) / speed;
     const origSubsequentMap = new Map();
-    if (magnetic && edge === 'right') {
+    if (magnetic) {
       clips.forEach(c => {
         if (c.id !== clip.id && (c.trackId || 'track_1') === trackId && (c.timelineStart || 0) >= origTimelineEnd - 0.05) {
           origSubsequentMap.set(c.id, c.timelineStart || 0);
@@ -1028,15 +1039,24 @@ export default function Timeline({
         }
         setSnapGuideTime(snapped);
         const effectiveDeltaSec = (targetTimelineStart - origTimelineStart) * speed;
+        const clampedNewStart = Math.max(0, Math.min(origEnd - 0.2, origStart + effectiveDeltaSec));
+        const actualShift = (clampedNewStart - origStart) / speed;
+
         setClips(prev => prev.map(c => {
-          if (c.id !== clip.id) return c;
-          const newStart = Math.max(0, Math.min(origEnd - 0.2, origStart + effectiveDeltaSec));
-          const actualShift = (newStart - origStart) / speed;
-          return {
-            ...c,
-            start: newStart,
-            timelineStart: Math.max(0, origTimelineStart + actualShift)
-          };
+          if (c.id === clip.id) {
+            return {
+              ...c,
+              start: clampedNewStart,
+              timelineStart: magnetic ? origTimelineStart : Math.max(0, origTimelineStart + actualShift)
+            };
+          }
+          if (magnetic && origSubsequentMap.has(c.id)) {
+            return {
+              ...c,
+              timelineStart: Math.max(0, Number((origSubsequentMap.get(c.id) - actualShift).toFixed(3)))
+            };
+          }
+          return c;
         }));
       } else {
         let targetTimelineEnd = Math.max(origTimelineStart + 0.2, origTimelineEnd + deltaTimelineSec);
@@ -1573,6 +1593,31 @@ export default function Timeline({
     setSelectedSubtitleId(null);
     setSelectedClipIds(tClips.map(c => c.id));
     setSelectedClipId(tClips[0].id);
+  };
+
+  // Close all blank gaps on a track by packing clips sequentially from 0
+  const handleCloseGapsOnTrack = (targetTrackId) => {
+    const tid = targetTrackId || selectedClip?.trackId || 'track_1';
+    const trackClips = clips
+      .filter(c => (c.trackId || 'track_1') === tid)
+      .sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0));
+    if (trackClips.length === 0) return;
+
+    let cursor = 0;
+    const newStartMap = new Map();
+    trackClips.forEach(c => {
+      newStartMap.set(c.id, Number(cursor.toFixed(3)));
+      const dur = Math.max(0.1, ((c.end || 5) - (c.start || 0)) / (c.speed || 1.0));
+      cursor += dur;
+    });
+
+    setClips(prev => {
+      const updated = prev.map(c =>
+        newStartMap.has(c.id) ? { ...c, timelineStart: newStartMap.get(c.id) } : c
+      );
+      pushHistorySnapshot(updated, tracks, selectedClipId);
+      return updated;
+    });
   };
 
   // Apply uniform duration (in seconds) to all selected clips and re-pack sequential clips on each track
@@ -2184,14 +2229,24 @@ export default function Timeline({
           )}
 
           {selectedClip && (tracksClipsMap[selectedClip.trackId || 'track_1']?.length || 0) > 1 && (
-            <button
-              type="button"
-              onClick={() => handleSelectAllInTrack(selectedClip.trackId || 'track_1')}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-500/40 font-semibold transition cursor-pointer ml-1 text-[11px]"
-              title="Selecionar todas as mídias desta faixa para ajustar duração em lote (Dica: Ctrl+Clique ou Shift+Clique também seleciona)"
-            >
-              <span>Selecionar Faixa ({tracksClipsMap[selectedClip.trackId || 'track_1']?.length})</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => handleSelectAllInTrack(selectedClip.trackId || 'track_1')}
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-500/40 font-semibold transition cursor-pointer ml-1 text-[11px]"
+                title="Selecionar todas as mídias desta faixa para ajustar duração em lote (Dica: Ctrl+Clique, Shift+Clique ou Alt+Arrastar também seleciona)"
+              >
+                <span>Selecionar Faixa ({tracksClipsMap[selectedClip.trackId || 'track_1']?.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCloseGapsOnTrack(selectedClip.trackId || 'track_1')}
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-500/40 font-semibold transition cursor-pointer text-[11px]"
+                title="Remover todos os espaços em branco entre os trechos desta faixa"
+              >
+                <span>Juntar Espaços</span>
+              </button>
+            </>
           )}
 
           {selectedClipIds.length > 0 && (
@@ -2634,6 +2689,7 @@ export default function Timeline({
               <div
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (justFinishedMarqueeRef.current) return;
                   handleAddTextAtCursor();
                 }}
                 className="w-full h-full rounded border border-dashed border-purple-800/50 flex items-center justify-center text-[10px] text-purple-300/60 hover:text-purple-200 hover:border-purple-500/60 cursor-pointer transition"
@@ -2772,9 +2828,9 @@ export default function Timeline({
                   {/* Empty Track Placeholder (Click to import media directly into this track) */}
                   {trackClips.length === 0 && (
                     <div
-                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (justFinishedMarqueeRef.current) return;
                         if (onImportToTrack) {
                           onImportToTrack(track.id);
                         } else {
@@ -3397,6 +3453,35 @@ export default function Timeline({
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Substituir Mídia...</span>
+          </button>
+
+          {selectedClipIds.length >= 2 && onRemixClips && (
+            <button
+              type="button"
+              disabled={isRemixing}
+              onClick={() => {
+                const ids = [...selectedClipIds];
+                setContextMenu(null);
+                onRemixClips(ids);
+              }}
+              className="w-full px-3 py-2 text-left hover:bg-purple-600/30 hover:text-white flex items-center gap-2.5 cursor-pointer font-semibold text-purple-300 disabled:opacity-50"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>{isRemixing ? 'Remixando...' : `Remixar / Juntar (${selectedClipIds.length})`}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const tid = contextMenu.clip?.trackId || 'track_1';
+              setContextMenu(null);
+              handleCloseGapsOnTrack(tid);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-emerald-950/60 text-emerald-300 flex items-center gap-2.5 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Juntar Espaços da Faixa</span>
           </button>
 
           <div className="my-1 border-t border-slate-800" />

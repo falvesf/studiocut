@@ -59,6 +59,7 @@ export default function App() {
   const [clips, setClips] = useState([]);
   const [selectedClipId, setSelectedClipId] = useState(null);
   const [selectedClipIds, setSelectedClipIds] = useState([]);
+  const [isRemixing, setIsRemixing] = useState(false);
 
   const loadInitialUiPrefs = () => {
     try {
@@ -1294,6 +1295,90 @@ export default function App() {
     return Math.max(duration || 0, ...clipEnds, 10);
   };
 
+  // Remix / Merge selected clips into a single unified MP4 clip on the timeline
+  const handleRemixClips = async (clipIds = []) => {
+    if (!Array.isArray(clipIds) || clipIds.length < 2 || isRemixing) return;
+    const idSet = new Set(clipIds);
+    const selected = clips
+      .filter(c => idSet.has(c.id))
+      .sort((a, b) => (a.timelineStart || 0) - (b.timelineStart || 0));
+    if (selected.length < 2) return;
+
+    const firstClip = selected[0];
+    const lastClip = selected[selected.length - 1];
+    const insertAt = firstClip.timelineStart || 0;
+    const targetTrackId = firstClip.trackId || 'track_1';
+
+    // Pack selected clips sequentially from 0 so the remixed video has no blank gaps
+    let cursor = 0;
+    const rebasedClips = selected.map(c => {
+      const dur = Math.max(0.1, ((c.end || 5) - (c.start || 0)) / (c.speed || 1.0));
+      const rebased = { ...c, timelineStart: Number(cursor.toFixed(3)), trackId: 'track_1' };
+      cursor += dur;
+      return rebased;
+    });
+
+    setIsRemixing(true);
+    try {
+      const resp = await fetch('/api/remix-clips', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clips: rebasedClips,
+          aspectRatio,
+          customAspectWidth,
+          customAspectHeight,
+          resolution: '1080p',
+          name: `Remix_${selected.length}_trechos_${Date.now()}`
+        })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data?.success || !data?.media) {
+        throw new Error(data?.error || 'Falha ao remixar trechos.');
+      }
+
+      const m = data.media;
+      const newDur = Math.max(0.5, Number(m.duration) || cursor);
+      const unifiedClip = {
+        id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        trackId: targetTrackId,
+        clipType: 'video',
+        start: 0,
+        end: newDur,
+        timelineStart: insertAt,
+        videoUrl: m.url,
+        videoPath: m.path,
+        videoName: m.name,
+        transitionToNext: lastClip.transitionToNext || 'none',
+        transitionDuration: lastClip.transitionDuration || 0.5,
+        speed: 1.0,
+        scale: 100,
+        posX: 0,
+        posY: 0,
+        fadeIn: 0,
+        fadeOut: 0,
+        volume: 1.0,
+        muted: false
+      };
+
+      setMediaList(prev => [m, ...prev]);
+      setClips(prev => {
+        const remaining = prev.filter(c => !idSet.has(c.id));
+        const nextClips = [...remaining, unifiedClip];
+        pushHistorySnapshot(nextClips, tracks, unifiedClip.id);
+        return nextClips;
+      });
+      setSelectedClipId(unifiedClip.id);
+      setSelectedClipIds([unifiedClip.id]);
+      setCurrentTime(insertAt);
+    } catch (err) {
+      console.error('Erro ao remixar trechos:', err);
+      showAlert(`Não foi possível remixar os trechos: ${err.message}`);
+    } finally {
+      setIsRemixing(false);
+    }
+  };
+
   const handleSetBackgroundLayer = (mediaItem) => {
     if (!mediaItem) {
       setBackgroundLayer(null);
@@ -2069,7 +2154,21 @@ export default function App() {
         setTransitions={setTransitions}
         zoomLevel={zoomLevel}
         setZoomLevel={setZoomLevel}
+        onRemixClips={handleRemixClips}
+        isRemixing={isRemixing}
       />
+
+      {isRemixing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+          <div className="bg-[#131826] border border-purple-500/50 rounded-2xl px-6 py-5 shadow-2xl flex items-center gap-4 text-slate-100">
+            <div className="w-6 h-6 rounded-full border-2 border-purple-400 border-t-transparent animate-spin" />
+            <div>
+              <div className="text-sm font-bold text-purple-200">Remixando trechos selecionados...</div>
+              <div className="text-xs text-slate-400">Unificando vídeo, transições e áudio em um único trecho.</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Export Modal */}
       <ExportModal
