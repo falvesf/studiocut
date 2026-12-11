@@ -1272,8 +1272,11 @@ export function executeRender({
     const logoTimelineClips = allTimelineClips.filter(c => c.layerRole === 'logo' && c.videoPath && fs.existsSync(c.videoPath));
     const allVideoClips = allTimelineClips.filter(c => c.layerRole !== 'background' && c.layerRole !== 'logo');
     const baseTrackId = (tracks && tracks.length > 0 ? tracks[0].id : null) || 'track_1';
-    const baseTrackClips = allVideoClips.filter(c => (c.trackId || baseTrackId) === baseTrackId);
-    const activeClips = baseTrackClips.length > 0 ? baseTrackClips : allVideoClips;
+    const baseTrackClips = allVideoClips
+      .filter(c => (c.trackId || baseTrackId) === baseTrackId)
+      .sort((a, b) => (Number(a.timelineStart) || 0) - (Number(b.timelineStart) || 0));
+    const activeClips = (baseTrackClips.length > 0 ? baseTrackClips : [...allVideoClips])
+      .sort((a, b) => (Number(a.timelineStart) || 0) - (Number(b.timelineStart) || 0));
     const overlayVideoClips = baseTrackClips.length > 0
       ? allVideoClips.filter(c => (c.trackId || baseTrackId) !== baseTrackId)
       : [];
@@ -1939,7 +1942,9 @@ export function executeRender({
 
       const chain = [
         `atrim=start=${aStart}${aEnd > aStart ? `:end=${aEnd}` : ''}`,
-        'asetpts=PTS-STARTPTS'
+        'asetpts=PTS-STARTPTS',
+        'aresample=48000:async=1',
+        'aformat=sample_fmts=fltp:channel_layouts=stereo'
       ];
       if (Math.abs(aSpeed - 1.0) > 0.01) chain.push(`atempo=${aSpeed}`);
       if (ac.denoiseLevel && ac.denoiseLevel !== 'none') {
