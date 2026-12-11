@@ -1510,10 +1510,22 @@ export default function Player({
                         }
                       }}
                       style={{
+                        ...( (() => {
+                          const ma = activeClip?.videoUrl ? mediaAspectMap[activeClip.videoUrl] : null;
+                          return ma
+                            ? {
+                                aspectRatio: `${ma}`,
+                                width: ma < stageAspectRatio ? 'auto' : '100%',
+                                height: ma < stageAspectRatio ? '100%' : 'auto',
+                                maxWidth: '100%',
+                                maxHeight: '100%'
+                              }
+                            : { width: '100%', height: '100%' };
+                        })() ),
                         border: (activeClip.borderWidth || 0) > 0 ? `${activeClip.borderWidth}px solid ${activeClip.borderColor || '#FFFFFF'}` : undefined,
                         boxShadow: activeClip.shadowEnabled ? '0 14px 36px rgba(0,0,0,0.65)' : undefined
                       }}
-                      className="max-w-full max-h-full w-auto h-auto object-contain pointer-events-none"
+                      className="object-contain pointer-events-none"
                     />
                   </div>
                 )}
@@ -1523,6 +1535,19 @@ export default function Player({
                   ref={videoRef}
                   src={!isImageClip(activeClip) ? (activeClip?.videoUrl || videoUrl) : undefined}
                   style={{
+                    ...( (() => {
+                      const keyUrl = activeClip?.videoUrl || videoUrl;
+                      const ma = keyUrl ? mediaAspectMap[keyUrl] : null;
+                      return ma
+                        ? {
+                            aspectRatio: `${ma}`,
+                            width: ma < stageAspectRatio ? 'auto' : '100%',
+                            height: ma < stageAspectRatio ? '100%' : 'auto',
+                            maxWidth: '100%',
+                            maxHeight: '100%'
+                          }
+                        : { width: '100%', height: '100%' };
+                    })() ),
                     transform: `translate(${transX + trTranslateX}%, ${transY + trTranslateY}%) rotate(${animRotate}deg) scale(${scaleRatio * trScale * activeScaleX}, ${scaleRatio * trScale * activeScaleY})`,
                     opacity: (() => {
                       const isExtractedOrMuted = muteOriginal || activeClipTrack?.muted === true || activeClip?.muted === true || activeClip?.audioExtracted === true;
@@ -1557,7 +1582,7 @@ export default function Player({
                       trBlur > 0 ? `blur(${trBlur.toFixed(1)}px)` : ''
                     ].filter(Boolean).join(' ') || undefined
                   }}
-                  className="max-w-full max-h-full w-auto h-auto object-contain relative z-10 cursor-move"
+                  className="object-contain relative z-10 cursor-move"
                   muted={isCurrentTrackMuted}
                   playsInline
                   onLoadedMetadata={(e) => {
