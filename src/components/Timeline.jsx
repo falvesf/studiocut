@@ -46,11 +46,12 @@ function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, 
   useEffect(() => {
     let active = true;
     if (!url) return;
-    extractWaveformPeaks(url, 240).then((p) => {
+    const reqBuckets = variant === 'audio' ? 600 : 180;
+    extractWaveformPeaks(url, reqBuckets).then((p) => {
       if (active && Array.isArray(p)) setPeaks(p);
     });
     return () => { active = false; };
-  }, [url]);
+  }, [url, variant]);
 
   const totalDur = duration > 0 ? duration : Math.max(end, 1);
   const clipSourceDur = Math.max(0.05, (end > 0 ? end : totalDur) - start);
@@ -78,9 +79,10 @@ function AudioClipWaveform({ url, start = 0, end = 0, duration = 0, volume = 1, 
         const barVol = volumeKeyframes.length > 0
           ? evaluateKeyframes(volumeKeyframes, barLocalTime, volume)
           : volume;
-        const scaledAmp = Math.min(1, amp * Math.min(1.8, Math.max(0.05, barVol)));
+        const visualVol = barVol <= 0.01 ? 0.08 : Math.min(1.6, Math.max(0.28, Math.sqrt(barVol)));
+        const scaledAmp = Math.min(1, amp * visualVol);
         const maxH = variant === 'video' ? 52 : 88;
-        const h = Math.max(3, scaledAmp * maxH);
+        const h = Math.max(4, scaledAmp * maxH);
         const y = 100 - h;
         return (
           <rect
@@ -3131,7 +3133,7 @@ export default function Timeline({
                         }`}
                       >
                         <AudioClipWaveform
-                          url={ac.url}
+                          url={ac.url || ac.path}
                           start={ac.start || 0}
                           end={ac.end || ac.duration || aSourceDur}
                           duration={ac.duration || aSourceDur}

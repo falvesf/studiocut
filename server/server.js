@@ -322,7 +322,7 @@ app.get('/api/thumb', async (req, res) => {
 // Fast cached audio waveform peaks for long MP3s and video clips (avoids browser OOM on decodeAudioData)
 app.get('/api/waveform', async (req, res) => {
   const urlParam = String(req.query.url || '').trim();
-  const buckets = Math.max(40, Math.min(400, Number(req.query.buckets) || 240));
+  const buckets = Math.max(40, Math.min(800, Number(req.query.buckets) || 240));
   const resolved = resolveInputMediaPath(urlParam);
   if (!resolved) return res.json({ peaks: [] });
 
