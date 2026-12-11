@@ -759,7 +759,7 @@ export default function Player({
           // Video metadata not loaded yet (src just switched) — defer seek & play until loadedmetadata/canplay
           pendingSeekRef.current = { clipId: activeClip.id, targetTime: targetSourceTime };
         } else {
-          if (isNewClip || !isPlaying || drift > 0.25) {
+          if (isNewClip || !isPlaying || (!el.seeking && el.readyState >= 3 && drift > 0.55)) {
             el.currentTime = targetSourceTime;
             pendingSeekRef.current = null;
           }

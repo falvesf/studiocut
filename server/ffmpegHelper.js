@@ -231,7 +231,7 @@ export async function transcodeToWebCompatible(inputPath, outputPath, onProgress
         return runCpuFallback();
       }
 
-      args.push('-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outputPath);
+      args.push('-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '192k', '-movflags', '+faststart', outputPath);
 
       if (onProgress) onProgress({ percent: 1, encoderLabel: hw.encoderLabel });
       const proc = spawn(getFFmpegPath(), args);
@@ -261,7 +261,10 @@ export async function transcodeToWebCompatible(inputPath, outputPath, onProgress
         '-preset', 'ultrafast',
         '-crf', '22',
         '-pix_fmt', 'yuv420p',
+        '-af', 'aresample=async=1:first_pts=0',
         '-c:a', 'aac',
+        '-ar', '44100',
+        '-ac', '2',
         '-b:a', '192k',
         '-movflags', '+faststart',
         outputPath

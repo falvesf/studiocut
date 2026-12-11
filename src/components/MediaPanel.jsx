@@ -107,16 +107,17 @@ export default function MediaPanel({
   };
 
   const toggleLocalVideo = (item) => {
-    const vid = localVideoRefs.current[item.id];
-    if (!vid) return;
+    if (localAudioRef.current && !localAudioRef.current.paused) {
+      localAudioRef.current.pause();
+    }
     if (localPlayingId === item.id) {
-      vid.pause();
+      const vid = localVideoRefs.current[item.id];
+      if (vid && !vid.paused) vid.pause();
       setLocalPlayingId(null);
     } else {
       Object.entries(localVideoRefs.current).forEach(([k, v]) => {
         if (k !== item.id && v && !v.paused) v.pause();
       });
-      vid.play().catch(() => {});
       setLocalPlayingId(item.id);
     }
   };
