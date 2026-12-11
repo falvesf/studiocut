@@ -1010,7 +1010,7 @@ export default function Player({
         const dx = (ev.clientX - startX) * dirX;
         const dy = (ev.clientY - startY) * dirY;
         const delta = (dx + dy) * 0.25;
-        const newSize = Math.max(6, Math.min(96, Math.round(origFontSize + delta)));
+        const newSize = Math.max(6, Math.min(160, Math.round(origFontSize + delta)));
         setSubtitles(prev => prev.map(s => s.id === targetSub.id ? {
           ...s,
           style: { ...subtitleStyle, ...(s.style || {}), fontSize: newSize }
@@ -1838,19 +1838,83 @@ export default function Player({
                   const isSegmented = granularity === 'word' || granularity === 'char' || animIn === 'typewriter';
                   const wholeAnim = isSegmented ? { opacity: 1, scale: 1, tx: 0, ty: 0, rotate: 0, clipPath: undefined, blur: 0 } : computeAnimTransform(inP, outP);
 
+                  const parseSubtitleRuns = (rawText) => {
+                    const str = String(rawText || '');
+                    const runs = [];
+                    const tagRe = /<\/?([biu])>/gi;
+                    let lastIdx = 0;
+                    let bCount = 0;
+                    let iCount = 0;
+                    let uCount = 0;
+                    let m;
+                    while ((m = tagRe.exec(str)) !== null) {
+                      if (m.index > lastIdx) {
+                        runs.push({
+                          text: str.slice(lastIdx, m.index),
+                          bold: bCount > 0,
+                          italic: iCount > 0,
+                          underline: uCount > 0
+                        });
+                      }
+                      const isClose = m[0].startsWith('</');
+                      const tag = m[1].toLowerCase();
+                      if (tag === 'b') bCount = Math.max(0, bCount + (isClose ? -1 : 1));
+                      if (tag === 'i') iCount = Math.max(0, iCount + (isClose ? -1 : 1));
+                      if (tag === 'u') uCount = Math.max(0, uCount + (isClose ? -1 : 1));
+                      lastIdx = tagRe.lastIndex;
+                    }
+                    if (lastIdx < str.length) {
+                      runs.push({
+                        text: str.slice(lastIdx),
+                        bold: bCount > 0,
+                        italic: iCount > 0,
+                        underline: uCount > 0
+                      });
+                    }
+                    return runs;
+                  };
+
+                  const renderFormattedPhrase = () => {
+                    const runs = parseSubtitleRuns(activeSub.text);
+                    const baseBold = (subStyle.bold ?? true);
+                    const baseItalic = Boolean(subStyle.italic);
+                    const baseUnderline = Boolean(subStyle.underline);
+                    return runs.map((run, rIdx) => (
+                      <span
+                        key={rIdx}
+                        style={{
+                          fontWeight: run.bold ? 800 : (baseBold ? 800 : 400),
+                          fontStyle: (run.italic || baseItalic) ? 'italic' : 'normal',
+                          textDecoration: (run.underline || baseUnderline) ? 'underline' : 'none'
+                        }}
+                      >
+                        {run.text}
+                      </span>
+                    ));
+                  };
+
                   const renderSegmentedText = () => {
-                    const raw = activeSub.text || '';
+                    const runs = parseSubtitleRuns(activeSub.text);
                     const mode = (granularity === 'phrase' && animIn === 'typewriter') ? 'char' : granularity;
-                    const tokens = mode === 'word' ? raw.split(/(\s+)/) : Array.from(raw);
+                    const flatTokens = [];
+                    runs.forEach(run => {
+                      const parts = mode === 'word' ? run.text.split(/(\s+)/) : Array.from(run.text);
+                      parts.forEach(tok => {
+                        if (tok) flatTokens.push({ tok, bold: run.bold, italic: run.italic, underline: run.underline });
+                      });
+                    });
                     const activeIndices = [];
-                    tokens.forEach((tok, idx) => {
-                      if (tok && !/^\s+$/.test(tok)) activeIndices.push(idx);
+                    flatTokens.forEach((item, idx) => {
+                      if (item.tok && !/^\s+$/.test(item.tok)) activeIndices.push(idx);
                     });
                     const total = Math.max(1, activeIndices.length);
                     const indexMap = new Map(activeIndices.map((tokIdx, order) => [tokIdx, order]));
+                    const baseBold = (subStyle.bold ?? true);
+                    const baseItalic = Boolean(subStyle.italic);
+                    const baseUnderline = Boolean(subStyle.underline);
 
-                    return tokens.map((tok, idx) => {
-                      if (!tok) return null;
+                    return flatTokens.map((item, idx) => {
+                      const { tok } = item;
                       if (tok === '\n') return <br key={idx} />;
                       if (/^\s+$/.test(tok)) {
                         return <span key={idx} className="whitespace-pre">{tok}</span>;
@@ -1868,7 +1932,10 @@ export default function Player({
                           className="inline-block"
                           style={{
                             opacity,
-                            transform: `translate(${tx}px, ${ty}px) rotate(${rotate || 0}deg) scale(${scale})`
+                            transform: `translate(${tx}px, ${ty}px) rotate(${rotate || 0}deg) scale(${scale})`,
+                            fontWeight: item.bold ? 800 : (baseBold ? 800 : 400),
+                            fontStyle: (item.italic || baseItalic) ? 'italic' : 'normal',
+                            textDecoration: (item.underline || baseUnderline) ? 'underline' : 'none'
                           }}
                         >
                           {tok}
@@ -1898,12 +1965,14 @@ export default function Player({
                       }}
                     >
                     <div
-                      className={`text-center px-3 py-1 ${hasBg ? 'rounded-xl' : 'rounded-lg'} whitespace-pre ${
-                        (subStyle.bold ?? true) ? 'font-extrabold' : 'font-medium'
+                      className={`text-center px-3 py-1 ${hasBg ? 'rounded-xl' : 'rounded-lg'} whitespace-pre-wrap ${
+                        (subStyle.bold ?? true) ? 'font-extrabold' : 'font-normal'
                       } ${(subStyle.uppercase ?? true) ? 'uppercase' : ''}`}
                       style={{
-                        width: 'max-content',
+                        maxWidth: '100%',
                         fontFamily: subStyle.fontFamily || 'Montserrat, sans-serif',
+                        fontStyle: subStyle.italic ? 'italic' : 'normal',
+                        textDecoration: subStyle.underline ? 'underline' : 'none',
                         color: subStyle.color || '#FACC15',
                         fontSize: `${subStyle.fontSize || 24}px`,
                         background:
@@ -1922,7 +1991,7 @@ export default function Player({
                         lineHeight: '1.2'
                       }}
                     >
-                      {isSegmented ? renderSegmentedText() : activeSub.text}
+                      {isSegmented ? renderSegmentedText() : renderFormattedPhrase()}
                     </div>
                     {/* 6-point resize handles (4 corners + top-middle + bottom-middle) */}
                     {isSubSelected && ['nw', 'n', 'ne', 'sw', 's', 'se'].map(corner => {
