@@ -213,6 +213,28 @@ export default function ProjectModal({
     }
   };
 
+  const handleImportLocalToGoogle = async () => {
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/google-auth/import-local', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'Falha ao importar projetos locais.' });
+        return;
+      }
+      await fetchProjects();
+      await fetchGoogleStatus();
+      setFeedback({
+        type: 'success',
+        text: data.copiedCount > 0
+          ? `${data.copiedCount} arquivo(s) importado(s) para esta conta Google e agendados para sincronização!`
+          : 'Nenhum projeto/mídia novo encontrado na pasta local anterior.'
+      });
+    } catch (err) {
+      setFeedback({ type: 'error', text: 'Erro ao importar projetos: ' + err.message });
+    }
+  };
+
   const handleGoogleSync = async () => {
     setIsSyncingDrive(true);
     setFeedback(null);
@@ -417,6 +439,14 @@ export default function ProjectModal({
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${(isSyncingDrive || googleStatus.syncStatus?.syncing) ? 'animate-spin' : ''}`} />
                       <span>{(isSyncingDrive || googleStatus.syncStatus?.syncing) ? 'Sincronizando...' : 'Sincronizar'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleImportLocalToGoogle}
+                      title="Copiar projetos e mídias da pasta local/OneDrive anterior para esta conta Google"
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 text-xs font-medium border border-slate-700 cursor-pointer transition"
+                    >
+                      Importar Locais
                     </button>
                     <button
                       type="button"

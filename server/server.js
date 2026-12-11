@@ -1737,6 +1737,50 @@ app.post('/api/google-auth/sync', async (req, res) => {
   }
 });
 
+app.post('/api/google-auth/import-local', (req, res) => {
+  try {
+    const active = googleDrive.getActiveAccount();
+    if (!active) {
+      return res.status(400).json({ error: 'Conecte uma conta Google primeiro.' });
+    }
+    const sources = [DEFAULT_DATA_DIR];
+    try {
+      if (fs.existsSync(WORKSPACE_CONFIG_FILE)) {
+        const cfg = JSON.parse(fs.readFileSync(WORKSPACE_CONFIG_FILE, 'utf8'));
+        if (cfg?.workspaceDir) sources.unshift(path.resolve(cfg.workspaceDir));
+      }
+    } catch {}
+
+    let copiedCount = 0;
+    const targetDirs = { projects: PROJECTS_DIR, uploads: UPLOADS_DIR, elements: ELEMENTS_DIR };
+
+    for (const srcRoot of sources) {
+      if (!srcRoot || path.resolve(srcRoot) === path.resolve(USER_DATA_DIR)) continue;
+      for (const [sub, destDir] of Object.entries(targetDirs)) {
+        const srcSub = path.join(srcRoot, sub);
+        if (!fs.existsSync(srcSub)) continue;
+        if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+        for (const entry of fs.readdirSync(srcSub, { withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          const sp = path.join(srcSub, entry.name);
+          const dp = path.join(destDir, entry.name);
+          if (!fs.existsSync(dp)) {
+            fs.copyFileSync(sp, dp);
+            copiedCount++;
+          }
+        }
+      }
+    }
+
+    if (copiedCount > 0) {
+      googleDrive.scheduleAutoSync(getSyncDirs);
+    }
+    res.json({ ok: true, copiedCount });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // SPA fallback for frontend routes
 app.use((req, res, next) => {
   if (req.method !== 'GET') return next();
