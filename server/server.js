@@ -20,6 +20,7 @@ import {
   enhanceMediaWithAI,
   getRealEsrganPath,
   removeVocalsFromMedia,
+  denoiseAudioFromMedia,
   getFFmpegPath
 } from './ffmpegHelper.js';
 
@@ -544,6 +545,33 @@ function resolveInputMediaPath(filePathOrUrl) {
   }
   return null;
 }
+
+// One-Click Audio Noise Remover (Speech Cleanup)
+app.post('/api/denoise-audio', async (req, res) => {
+  const { filePath, start = 0, end = null, level = 'medium' } = req.body;
+  const resolved = resolveInputMediaPath(filePath);
+  if (!resolved) {
+    return res.status(400).json({ error: 'Arquivo de mídia não encontrado para remover ruídos.' });
+  }
+
+  try {
+    const baseName = path.basename(resolved, path.extname(resolved)).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const outFileName = `clean_${baseName}_${Date.now()}.mp3`;
+    const outPath = path.join(UPLOADS_DIR, outFileName);
+    console.log(`[Denoise] Limpando ruídos (${level}) de: ${resolved}`);
+    const info = await denoiseAudioFromMedia(resolved, outPath, start, end, level);
+    res.json({
+      success: true,
+      audioUrl: `/media/${outFileName}`,
+      filePath: outPath,
+      audioName: `Áudio Limpo - ${path.basename(resolved, path.extname(resolved))}.mp3`,
+      duration: info.duration
+    });
+  } catch (err) {
+    console.error('[Denoise] Erro:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // One-Click Vocal Remover / Playback Generator
 app.post('/api/remove-vocals', async (req, res) => {

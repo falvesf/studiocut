@@ -426,6 +426,52 @@ export function getVocalAiPaths() {
   return null;
 }
 
+export async function denoiseAudioFromMedia(inputPath, outputPath, startSec = 0, endSec = null, level = 'medium') {
+  const probe = await probeMedia(inputPath);
+  if (!probe || !probe.hasAudio) {
+    throw new Error('Esta mídia não possui faixa de áudio para limpar ruídos.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const args = ['-y'];
+    if (startSec !== null && startSec !== undefined && Number(startSec) > 0) {
+      args.push('-ss', String(Number(startSec)));
+    }
+    if (endSec !== null && endSec !== undefined && Number(endSec) > Number(startSec || 0)) {
+      args.push('-t', String(Number(endSec) - Number(startSec || 0)));
+    }
+    args.push('-i', inputPath);
+
+    let af = '';
+    if (level === 'light') {
+      af = 'highpass=f=85,afftdn=nf=-20:nt=w,equalizer=f=3200:t=q:w=1.2:g=2,speechnorm=e=4:r=0.0005:l=1';
+    } else if (level === 'strong') {
+      af = 'highpass=f=130,lowpass=f=9500,afftdn=nf=-32:nt=w,anlmdn=s=0.008:p=0.003:r=0.008,agate=threshold=0.018:ratio=3:attack=15:release=180,equalizer=f=2800:t=q:w=1.2:g=4,speechnorm=e=8:r=0.0005:l=1';
+    } else {
+      af = 'highpass=f=110,lowpass=f=11000,afftdn=nf=-25:nt=w,anlmdn=s=0.004:p=0.002:r=0.006,equalizer=f=3000:t=q:w=1.2:g=3,speechnorm=e=6:r=0.0005:l=1';
+    }
+    af += ',loudnorm=I=-14:TP=-1.5:LRA=11';
+
+    args.push('-vn', '-af', af, '-ar', '44100', '-ac', '2', '-b:a', '192k', outputPath);
+
+    const ff = spawn(getFFmpegPath(), args);
+    let stderr = '';
+    ff.stderr.on('data', d => { stderr += d.toString(); });
+    ff.on('close', async (code) => {
+      if (code === 0 && fs.existsSync(outputPath)) {
+        try {
+          const outProbe = await probeMedia(outputPath);
+          resolve({ duration: outProbe?.duration || probe.duration || 0 });
+        } catch {
+          resolve({ duration: probe.duration || 0 });
+        }
+      } else {
+        reject(new Error(`Falha ao limpar ruídos (${code}): ${stderr.slice(-400)}`));
+      }
+    });
+  });
+}
+
 export async function removeVocalsFromMedia(inputPath, outputPath, startSec = 0, endSec = null, mode = 'ai') {
   const probe = await probeMedia(inputPath);
   if (!probe || !probe.hasAudio) {
