@@ -1513,8 +1513,7 @@ export function executeRender({
         filterParts.push(`[${preLabel}]split=2[${bgSub}_in][${fgSub}_in]`);
         filterParts.push(`[${bgSub}_in]scale=${targetCanvasW}:${targetCanvasH}:force_original_aspect_ratio=increase,crop=${targetCanvasW}:${targetCanvasH},boxblur=${blurAmt}:5,eq=brightness=-0.08,setsar=1[${bgSub}]`);
 
-        let fgChain = 'fifo,';
-        if (preEnhance) fgChain += `${preEnhance},`;
+        let fgChain = preEnhance ? `${preEnhance},` : '';
         fgChain += `scale=w='if(gt(a,${targetCanvasW}/${targetCanvasH}),max(16,round(${targetCanvasW}*${factor}/2)*2),-2)':h='if(gt(a,${targetCanvasW}/${targetCanvasH}),-2,max(16,round(${targetCanvasH}*${factor}/2)*2))':flags=lanczos`;
         if (postEnhance) fgChain += `,${postEnhance}`;
         if (bw > 0) {

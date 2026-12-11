@@ -838,6 +838,14 @@ export default function Player({
 
     const formatTime = (secs) => formatTimecode(secs, true);
 
+    const [isFullscreen, setIsFullscreen] = useState(false);
+
+    useEffect(() => {
+      const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+      document.addEventListener('fullscreenchange', onFsChange);
+      return () => document.removeEventListener('fullscreenchange', onFsChange);
+    }, []);
+
     const toggleFullscreen = () => {
       if (!containerRef.current) return;
       if (!document.fullscreenElement) {
@@ -1236,7 +1244,7 @@ export default function Player({
     return (
       <div
         ref={containerRef}
-        className="relative flex-1 flex flex-col bg-[#090b10] overflow-hidden p-3 select-none"
+        className={`relative flex-1 flex flex-col bg-[#090b10] overflow-hidden select-none ${isFullscreen ? 'p-0' : 'p-3'}`}
       >
         {/* Hidden Independent Audio Track Player */}
         {(() => {
@@ -1284,6 +1292,7 @@ export default function Player({
           </defs>
         </svg>
         {/* Top Player Bar: Aspect Ratio Selector, Track status, Fullscreen */}
+        {!isFullscreen && (
         <div className="w-full flex items-center justify-between pb-2 px-1 text-xs shrink-0 z-30">
           <div className="flex items-center gap-2">
             {/* Aspect Ratio (Proporção) Dropdown Button */}
@@ -1417,13 +1426,16 @@ export default function Player({
             </button>
           </div>
         </div>
+        )}
 
         {/* Center Viewport */}
         <div className="flex-1 w-full min-h-0 flex items-center justify-center overflow-hidden relative">
           <div
             style={aspectStyle}
             ref={videoStageRef}
-            className="h-full w-auto max-h-full max-w-full relative flex items-center justify-center rounded-xl overflow-hidden border border-slate-800 shadow-2xl bg-black"
+            className={`h-full w-auto max-h-full max-w-full relative flex items-center justify-center overflow-hidden bg-black ${
+              isFullscreen ? 'rounded-none border-0' : 'rounded-xl border border-slate-800 shadow-2xl'
+            }`}
           >
             {/* Layer 1: Background Layer (Timeline Fundo clip OR legacy backgroundLayer) */}
             {(activeBgClip?.videoUrl || backgroundLayer?.url) && (
@@ -2116,7 +2128,11 @@ export default function Player({
       {/* Bottom Floating Controls Bar */ }
     {
       (videoUrl || clips.length > 0 || effectiveAudioList.length > 0 || duration > 0) && (
-        <div className="w-full max-w-2xl mx-auto mt-2 px-4 py-2 rounded-xl bg-[#141724]/95 backdrop-blur-md border border-slate-800 flex items-center justify-between shadow-lg shrink-0 z-30">
+        <div className={`w-full max-w-2xl mx-auto px-4 py-2 rounded-xl bg-[#141724]/95 backdrop-blur-md border border-slate-800 flex items-center justify-between shadow-lg shrink-0 z-30 ${
+          isFullscreen
+            ? 'fixed bottom-4 left-1/2 -translate-x-1/2 opacity-0 hover:opacity-100 transition-opacity duration-200'
+            : 'mt-2'
+        }`}>
           {/* Left: Timecode */}
           <div className="flex items-center gap-2 font-mono text-xs text-slate-300">
             <span className="font-semibold text-indigo-400">{formatTime(currentTime)}</span>
