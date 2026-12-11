@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 
-const REDIRECT_URI = 'http://127.0.0.1:4000/api/google-auth/callback';
+const DEFAULT_REDIRECT_URI = 'http://127.0.0.1:4000/api/google-auth/callback';
 const SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/userinfo.email',
@@ -129,7 +129,7 @@ export class GoogleDriveManager {
     };
   }
 
-  createAuthUrl() {
+  createAuthUrl(redirectUri = DEFAULT_REDIRECT_URI) {
     const { clientId, clientSecret } = this.getClientCredentials();
     if (!clientId || !clientSecret) {
       throw new Error('Credenciais Google OAuth não configuradas. Clique em "Configurar OAuth" para informar seu Client ID e Client Secret.');
@@ -142,10 +142,12 @@ export class GoogleDriveManager {
       .digest('hex')
       .slice(0, 24);
     const state = `${ts}.${nonce}.${sig}`;
+    const finalRedirectUri = redirectUri || DEFAULT_REDIRECT_URI;
+    this.pendingStates.set(state, { createdAt: Date.now(), redirectUri: finalRedirectUri });
 
     const params = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: REDIRECT_URI,
+      redirect_uri: finalRedirectUri,
       response_type: 'code',
       scope: SCOPES,
       access_type: 'offline',
@@ -173,7 +175,7 @@ export class GoogleDriveManager {
     return sig === expected;
   }
 
-  async handleOAuthCallback({ code, state, error }) {
+  async handleOAuthCallback({ code, state, error }, fallbackRedirectUri = DEFAULT_REDIRECT_URI) {
     if (error) {
       throw new Error(`Autorização Google cancelada ou negada: ${error}`);
     }
@@ -181,6 +183,10 @@ export class GoogleDriveManager {
     if (!code || !this.verifyState(state, clientSecret)) {
       throw new Error('Sessão de login expirada ou inválida. Tente novamente.');
     }
+    const pending = this.pendingStates.get(state);
+    this.pendingStates.delete(state);
+    const finalRedirectUri = pending?.redirectUri || fallbackRedirectUri || DEFAULT_REDIRECT_URI;
+
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -188,7 +194,7 @@ export class GoogleDriveManager {
         code,
         client_id: clientId,
         client_secret: clientSecret,
-        redirect_uri: REDIRECT_URI,
+        redirect_uri: finalRedirectUri,
         grant_type: 'authorization_code',
       }),
     });

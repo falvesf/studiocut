@@ -10,7 +10,16 @@ async function createWindow() {
 
   const serverPath = path.join(__dirname, '..', 'server', 'server.js');
   const { startServer } = await import(pathToFileURL(serverPath).href);
-  const { server, port } = await startServer(0);
+  let server, port;
+  try {
+    ({ server, port } = await startServer(4000));
+  } catch (err) {
+    if (err && err.code === 'EADDRINUSE') {
+      ({ server, port } = await startServer(0));
+    } else {
+      throw err;
+    }
+  }
   httpServer = server;
 
   mainWindow = new BrowserWindow({

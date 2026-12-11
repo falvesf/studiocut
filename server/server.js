@@ -125,6 +125,7 @@ console.log(`[StudioCut] Diretório de dados do usuário: ${USER_DATA_DIR}`);
 
 const app = express();
 const PORT = 4000;
+let activePort = PORT;
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -1649,9 +1650,21 @@ app.post('/api/google-auth/config', (req, res) => {
   }
 });
 
+function getOAuthRedirectUri(req) {
+  const host = req.get('x-forwarded-host') || req.get('host') || `127.0.0.1:${activePort}`;
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
+    const portMatch = host.match(/:(\d+)$/);
+    const p = portMatch ? portMatch[1] : activePort;
+    return `http://127.0.0.1:${p}/api/google-auth/callback`;
+  }
+  return `${proto}://${host}/api/google-auth/callback`;
+}
+
 app.post('/api/google-auth/login', (req, res) => {
   try {
-    const authUrl = googleDrive.createAuthUrl();
+    const redirectUri = getOAuthRedirectUri(req);
+    const authUrl = googleDrive.createAuthUrl(redirectUri);
     if (process.platform === 'win32') {
       exec(`start "" "${authUrl}"`);
     } else if (process.platform === 'darwin') {
@@ -1667,7 +1680,8 @@ app.post('/api/google-auth/login', (req, res) => {
 
 app.get('/api/google-auth/callback', async (req, res) => {
   try {
-    const account = await googleDrive.handleOAuthCallback(req.query || {});
+    const redirectUri = getOAuthRedirectUri(req);
+    const account = await googleDrive.handleOAuthCallback(req.query || {}, redirectUri);
     applyWorkspaceDir(account.workspaceDir);
     // Trigger initial background sync for this Google account
     googleDrive.syncNow(getSyncDirs).catch((err) => {
@@ -1931,6 +1945,7 @@ export function startServer(listenPort = process.env.PORT ? Number(process.env.P
     const srv = app.listen(listenPort, () => {
       const addr = srv.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort;
+      activePort = actualPort;
       console.log(`Servidor StudioCut rodando em http://localhost:${actualPort}`);
       resolve({ server: srv, port: actualPort });
     });
