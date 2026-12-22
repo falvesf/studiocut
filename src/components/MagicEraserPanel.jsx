@@ -177,7 +177,7 @@ export default function MagicEraserPanel({
   const shapeLabel = (s) => {
     if (s === 'ellipse') return 'Círculo / Elipse';
     if (s === 'roundrect') return 'Cantos Arredondados';
-    return 'Retângulo / Quadrado';
+    return 'Retângulo';
   };
 
   return (

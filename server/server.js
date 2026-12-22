@@ -889,11 +889,24 @@ app.post('/api/enhance-ai', async (req, res) => {
   }
 });
 
+function resolveEraseMediaPath(rawPath) {
+  if (!rawPath || typeof rawPath !== 'string') return null;
+  if (fs.existsSync(rawPath)) return rawPath;
+  const decoded = decodeURIComponent(rawPath);
+  if (fs.existsSync(decoded)) return decoded;
+  const base = path.basename(decoded.split('?')[0]);
+  for (const dir of [UPLOADS_DIR, ELEMENTS_DIR, OUTPUT_DIR]) {
+    const candidate = path.join(dir, base);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
 // Magic Eraser: Quick Single-Frame Preview
 app.post('/api/erase-preview', async (req, res) => {
   try {
     const { videoPath, timeSec = 0, regions = [] } = req.body || {};
-    const resolvedPath = resolveMediaPath(videoPath);
+    const resolvedPath = resolveEraseMediaPath(videoPath);
     if (!resolvedPath || !fs.existsSync(resolvedPath)) {
       return res.status(400).json({ error: 'Mídia não encontrada para prévia.' });
     }
@@ -913,7 +926,7 @@ app.post('/api/erase-preview', async (req, res) => {
 // Magic Eraser: Bake object/text removal into a new clean video/image file (SSE progress)
 app.post('/api/erase-object', async (req, res) => {
   const { videoPath, regions = [], useNvenc = true } = req.body || {};
-  const resolvedPath = resolveMediaPath(videoPath);
+  const resolvedPath = resolveEraseMediaPath(videoPath);
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');

@@ -2208,17 +2208,6 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'eraser' && (
-              <MagicEraserPanel
-                clips={clips}
-                selectedClipId={selectedClipId}
-                onUpdateClip={(clipId, patch) => setClips(prev => prev.map(c => c.id === clipId ? { ...c, ...patch } : c))}
-                selectedRegionId={selectedEraseRegionId}
-                setSelectedRegionId={setSelectedEraseRegionId}
-                currentTime={currentTime}
-              />
-            )}
-
             {activeTab === 'enhance' && (
               <EnhancePanel
                 enhancement={enhancement}
