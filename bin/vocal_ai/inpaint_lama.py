@@ -109,9 +109,9 @@ def inpaint_frame(session, frame_rgb, regions):
     bw = x_max - x_min
     bh = y_max - y_min
 
-    # Square context crop around the masked area so LaMa sees rich surrounding texture
-    side = max(bw, bh, 128)
-    crop_side = min(max(H, W), max(256, int(round(side * 2.4))))
+    # Context crop around the masked area (1.8x avoids pulling in distant unrelated text/objects)
+    side = max(bw, bh, 96)
+    crop_side = min(max(H, W), max(224, int(round(side * 1.8))))
     cx = (x_min + x_max) // 2
     cy = (y_min + y_max) // 2
 
@@ -123,7 +123,7 @@ def inpaint_frame(session, frame_rgb, regions):
     cy1 = cy0 + ch
 
     crop_img = frame_rgb[cy0:cy1, cx0:cx1].astype(np.float32)
-    crop_mask, crop_blend = dilate_and_feather(full_mask[cy0:cy1, cx0:cx1], dilate_px=3, feather_px=3)
+    crop_mask, crop_blend = dilate_and_feather(full_mask[cy0:cy1, cx0:cx1], dilate_px=5, feather_px=4)
 
     img_512 = resize_bilinear_hwc(crop_img, 512, 512) / 255.0
     mask_512 = resize_bilinear_hwc(crop_mask[:, :, None], 512, 512)[:, :, 0]

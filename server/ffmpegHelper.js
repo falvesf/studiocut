@@ -2918,11 +2918,11 @@ export async function eraseObjectPreviewFrame(inputPath, timeSec, regions, outpu
       // 2. Run neural LaMa Inpainting via persistent GPU/CPU worker
       await runLamaInpaintSingleFrame(lamaPaths, width, height, inpaintRegs, rawIn, rawOut);
 
-      // 3. Encode back to JPEG (applying any blur regions if mixed)
-      const blurRegs = (regions || []).filter(r => r.mode === 'blur');
+      // 3. Encode back to JPEG (applying any delogo/blur regions if mixed)
+      const nonAiRegs = (regions || []).filter(r => r.mode === 'blur' || r.mode === 'delogo');
       const encArgs = ['-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-i', rawOut];
-      if (blurRegs.length > 0) {
-        const chain = buildClipEraseFilterChain(blurRegs, width, height, dir, tempFiles, 'prevb');
+      if (nonAiRegs.length > 0) {
+        const chain = buildClipEraseFilterChain(nonAiRegs, width, height, dir, tempFiles, 'prevb');
         if (chain) {
           encArgs.push('-filter_complex', chain.buildSteps('0:v', 'vout').join(';'), '-map', '[vout]');
         }
@@ -2979,7 +2979,7 @@ export async function eraseObjectFromVideo(inputPath, outputPath, regions, onPro
 
   try {
     const inpaintRegs = (regions || []).filter(r => (r.mode || 'inpaint') === 'inpaint');
-    const blurRegs = (regions || []).filter(r => r.mode === 'blur');
+    const blurRegs = (regions || []).filter(r => r.mode === 'blur' || r.mode === 'delogo');
     const lamaPaths = inpaintRegs.length > 0 ? getLamaInpaintPaths() : null;
 
     if (lamaPaths) {

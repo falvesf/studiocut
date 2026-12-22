@@ -204,7 +204,7 @@ export default function MagicEraserPanel({
                     <div className="truncate">
                       <span className="font-semibold">{shapeLabel(r.shape)}</span>
                       <span className="text-[10px] text-slate-400 ml-1.5">
-                        ({r.mode === 'blur' ? 'Desfoque' : 'Mágica'})
+                        ({r.mode === 'blur' ? 'Desfoque' : r.mode === 'delogo' ? 'Suavizar' : 'IA Neural'})
                       </span>
                     </div>
                   </div>
@@ -231,28 +231,39 @@ export default function MagicEraserPanel({
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">
               Tipo de Remoção
             </label>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={() => handleUpdateRegion(activeRegion.id, { mode: 'inpaint' })}
-                className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
                   (activeRegion.mode || 'inpaint') === 'inpaint'
                     ? 'bg-rose-600/25 border-rose-500 text-rose-200'
                     : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
                 }`}
               >
-                Mágica (Apagar)
+                IA Neural
+              </button>
+              <button
+                type="button"
+                onClick={() => handleUpdateRegion(activeRegion.id, { mode: 'delogo' })}
+                className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
+                  activeRegion.mode === 'delogo'
+                    ? 'bg-amber-600/25 border-amber-500 text-amber-200'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                Suavizar
               </button>
               <button
                 type="button"
                 onClick={() => handleUpdateRegion(activeRegion.id, { mode: 'blur' })}
-                className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
                   activeRegion.mode === 'blur'
                     ? 'bg-indigo-600/25 border-indigo-500 text-indigo-200'
                     : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
                 }`}
               >
-                Desfoque Suave
+                Desfoque
               </button>
             </div>
           </div>

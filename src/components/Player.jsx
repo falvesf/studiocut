@@ -563,7 +563,7 @@ export default function Player({
       if (r.startTime === null || r.startTime === undefined || r.endTime === null || r.endTime === undefined) return true;
       return activeEraseSourceTime >= Number(r.startTime) && activeEraseSourceTime <= Number(r.endTime);
     });
-    const activeInpaintRegions = activeEraseRegionsNow.filter(r => (r.mode || 'inpaint') === 'inpaint');
+    const activeInpaintRegions = activeEraseRegionsNow.filter(r => (r.mode || 'inpaint') === 'inpaint' || r.mode === 'delogo');
     const inpaintSig = JSON.stringify({
       p: activeClip?.videoPath || '',
       t: Number(activeEraseSourceTime.toFixed(2)),
@@ -1887,7 +1887,7 @@ export default function Player({
                               className="absolute pointer-events-auto cursor-move select-none"
                             >
                               <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold shadow pointer-events-none whitespace-nowrap">
-                                #{rIdx + 1} {r.mode === 'blur' ? 'Desfoque' : (isErasePreviewLoading ? 'IA processando...' : 'Apagar (IA)')}
+                                #{rIdx + 1} {r.mode === 'blur' ? 'Desfoque' : r.mode === 'delogo' ? (isErasePreviewLoading ? 'Suavizando...' : 'Suavizar') : (isErasePreviewLoading ? 'IA processando...' : 'Apagar (IA)')}
                               </span>
                               {['nw', 'ne', 'sw', 'se'].map((corner) => {
                                 const posCls =
