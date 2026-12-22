@@ -1781,7 +1781,7 @@ export default function Player({
                     <div
                       style={{
                         transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio * activeScaleX}, ${scaleRatio * activeScaleY})`,
-                        zIndex: 8
+                        zIndex: 11
                       }}
                       className="absolute inset-0 flex items-center justify-center pointer-events-none"
                     >
