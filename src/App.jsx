@@ -282,8 +282,23 @@ export default function App() {
 
   // Active Tab
   const [activeTab, setActiveTab] = useState(() => initialUiPrefs.activeTab || 'transform');
+  const lastVideoSubTabRef = useRef(
+    ['transform', 'animations', 'trim', 'speed', 'enhance', 'eraser'].includes(initialUiPrefs.activeTab)
+      ? initialUiPrefs.activeTab
+      : 'transform'
+  );
+  const lastFxSubTabRef = useRef(
+    ['transitions', 'elements', 'overlay'].includes(initialUiPrefs.activeTab)
+      ? initialUiPrefs.activeTab
+      : 'transitions'
+  );
 
   useEffect(() => {
+    if (['transform', 'animations', 'trim', 'speed', 'enhance', 'eraser'].includes(activeTab)) {
+      lastVideoSubTabRef.current = activeTab;
+    } else if (['transitions', 'elements', 'overlay'].includes(activeTab)) {
+      lastFxSubTabRef.current = activeTab;
+    }
     try {
       localStorage.setItem('studiocut_ui_prefs_v1', JSON.stringify({ timelineHeight, sidebarWidth, zoomLevel, activeTab }));
     } catch {}
@@ -1787,13 +1802,11 @@ export default function App() {
     const target = clips.find(c => c.id === clipId);
     if (!target) return;
     if (target.layerRole === 'logo') {
-      setActiveTab('overlay');
+      if (activeTab !== 'overlay') setActiveTab('overlay');
     } else if (target.layerRole === 'element' || target.shapeConfig || String(target.id || '').startsWith('elem_') || /^Objeto_/i.test(target.videoName || '')) {
-      setActiveTab('elements');
-    } else if (target.clipType === 'image' || /\.(jpg|jpeg|png|webp|gif)$/i.test(target.videoName || target.videoPath || '')) {
-      setActiveTab('transform');
-    } else if (!['transform', 'trim', 'speed', 'enhance'].includes(activeTab)) {
-      setActiveTab('transform');
+      if (activeTab !== 'elements') setActiveTab('elements');
+    } else if (!VIDEO_SUB_TABS.includes(activeTab)) {
+      setActiveTab(lastVideoSubTabRef.current || 'transform');
     }
   };
 
@@ -2035,7 +2048,11 @@ export default function App() {
                 <button
                   key={tab.id}
                   onClick={() => {
-                    if (!isActive) setActiveTab(tab.id);
+                    if (!isActive) {
+                      if (tab.id === 'transform') setActiveTab(lastVideoSubTabRef.current || 'transform');
+                      else if (tab.id === 'transitions') setActiveTab(lastFxSubTabRef.current || 'transitions');
+                      else setActiveTab(tab.id);
+                    }
                   }}
                   className={`flex-1 min-w-[60px] py-2.5 px-1 flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition border-b-2 cursor-pointer ${
                     isActive
