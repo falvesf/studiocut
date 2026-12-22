@@ -2837,6 +2837,12 @@ function ensureLamaWorker(lamaPaths) {
   });
 }
 
+export function warmupLamaWorker() {
+  const lamaPaths = getLamaInpaintPaths();
+  if (!lamaPaths) return Promise.resolve(false);
+  return ensureLamaWorker(lamaPaths).then(() => true).catch(() => false);
+}
+
 function runLamaInpaintSingleFrame(lamaPaths, width, height, regions, inRawPath, outRawPath) {
   const job = async () => {
     const proc = await ensureLamaWorker(lamaPaths);

@@ -553,8 +553,9 @@ export default function Player({
       return currentTime >= s && currentTime < (s + dur);
     };
 
-    // Live full-player preview for Magic Eraser (inpaint via debounced FFmpeg frame + instant CSS blur)
+    // Live full-player preview for Magic Eraser (inpaint via debounced LaMa AI + instant CSS blur)
     const [liveErasePreviewUrl, setLiveErasePreviewUrl] = useState(null);
+    const [isErasePreviewLoading, setIsErasePreviewLoading] = useState(false);
     const activeEraseSourceTime = activeClip
       ? (activeClip.start || 0) + Math.max(0, (currentTime - (activeClip.timelineStart || 0)) * (activeClip.speed || 1.0))
       : 0;
@@ -572,10 +573,12 @@ export default function Player({
     useEffect(() => {
       if (isPlaying || activeInpaintRegions.length === 0 || !activeClip?.videoPath) {
         setLiveErasePreviewUrl(null);
+        setIsErasePreviewLoading(false);
         return;
       }
       let cancelled = false;
       const timer = setTimeout(async () => {
+        setIsErasePreviewLoading(true);
         try {
           const res = await fetch('/api/erase-preview', {
             method: 'POST',
@@ -591,7 +594,10 @@ export default function Player({
           if (!cancelled && data?.previewUrl) {
             setLiveErasePreviewUrl(`${data.previewUrl}?t=${Date.now()}`);
           }
-        } catch {}
+        } catch {
+        } finally {
+          if (!cancelled) setIsErasePreviewLoading(false);
+        }
       }, 220);
       return () => {
         cancelled = true;
@@ -1806,10 +1812,8 @@ export default function Player({
                             className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                           />
                         )}
-                        {activeEraseRegionsNow.map((r) => {
-                          const isBlur = r.mode === 'blur';
-                          if (!isBlur && !isPlaying && liveErasePreviewUrl) return null;
-                          const blurPx = isBlur ? Math.max(3, Math.round((r.strength || 18) * 0.7)) : 10;
+                        {activeEraseRegionsNow.filter(r => r.mode === 'blur').map((r) => {
+                          const blurPx = Math.max(3, Math.round((r.strength || 18) * 0.7));
                           const br = r.shape === 'ellipse' ? '9999px' : r.shape === 'roundrect' ? '14px' : '2px';
                           return (
                             <div
@@ -1878,7 +1882,7 @@ export default function Player({
                               className="absolute pointer-events-auto cursor-move select-none"
                             >
                               <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold shadow pointer-events-none whitespace-nowrap">
-                                #{rIdx + 1} {r.mode === 'blur' ? 'Desfoque' : 'Apagar'}
+                                #{rIdx + 1} {r.mode === 'blur' ? 'Desfoque' : (isErasePreviewLoading ? 'IA processando...' : 'Apagar (IA)')}
                               </span>
                               {['nw', 'ne', 'sw', 'se'].map((corner) => {
                                 const posCls =

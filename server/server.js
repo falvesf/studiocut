@@ -25,7 +25,8 @@ import {
   denoiseAudioFromMedia,
   getFFmpegPath,
   eraseObjectPreviewFrame,
-  eraseObjectFromVideo
+  eraseObjectFromVideo,
+  warmupLamaWorker
 } from './ffmpegHelper.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2060,6 +2061,7 @@ export function startServer(listenPort = process.env.PORT ? Number(process.env.P
       const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort;
       activePort = actualPort;
       console.log(`Servidor StudioCut rodando em http://localhost:${actualPort}`);
+      setTimeout(() => { warmupLamaWorker().catch(() => {}); }, 2500);
       resolve({ server: srv, port: actualPort });
     });
     srv.on('error', reject);
