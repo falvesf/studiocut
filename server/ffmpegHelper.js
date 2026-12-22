@@ -2800,13 +2800,17 @@ export function getLamaInpaintPaths() {
 
 let lamaWorkerProc = null;
 let lamaWorkerReady = false;
+let lamaWorkerInitPromise = null;
 let lamaWorkerQueue = Promise.resolve();
 
 function ensureLamaWorker(lamaPaths) {
   if (lamaWorkerProc && !lamaWorkerProc.killed && lamaWorkerReady) {
     return Promise.resolve(lamaWorkerProc);
   }
-  return new Promise((resolve, reject) => {
+  if (lamaWorkerInitPromise) {
+    return lamaWorkerInitPromise;
+  }
+  lamaWorkerInitPromise = new Promise((resolve, reject) => {
     if (lamaWorkerProc && !lamaWorkerProc.killed) {
       try { lamaWorkerProc.kill(); } catch {}
     }
@@ -2817,24 +2821,37 @@ function ensureLamaWorker(lamaPaths) {
     lamaWorkerProc = proc;
 
     let initBuf = '';
+    const initTimer = setTimeout(() => {
+      lamaWorkerInitPromise = null;
+      try { proc.kill(); } catch {}
+      reject(new Error('Timeout ao inicializar IA LaMa'));
+    }, 45000);
+
     const onInitData = (d) => {
       initBuf += d.toString();
       if (initBuf.includes('READY')) {
+        clearTimeout(initTimer);
         proc.stdout.off('data', onInitData);
         lamaWorkerReady = true;
+        lamaWorkerInitPromise = null;
         resolve(proc);
       }
     };
     proc.stdout.on('data', onInitData);
     proc.on('close', () => {
+      clearTimeout(initTimer);
       lamaWorkerReady = false;
+      lamaWorkerInitPromise = null;
       if (lamaWorkerProc === proc) lamaWorkerProc = null;
     });
     proc.on('error', (err) => {
+      clearTimeout(initTimer);
       lamaWorkerReady = false;
+      lamaWorkerInitPromise = null;
       reject(err);
     });
   });
+  return lamaWorkerInitPromise;
 }
 
 export function warmupLamaWorker() {
@@ -3021,30 +3038,50 @@ export async function eraseObjectFromVideo(inputPath, outputPath, regions, onPro
         pyProc.stdout.pipe(ffOut.stdin);
 
         let errLog = '';
+        let settled = false;
+        const failAll = (msg) => {
+          if (settled) return;
+          settled = true;
+          try { ffIn.kill(); } catch {}
+          try { pyProc.kill(); } catch {}
+          try { ffOut.kill(); } catch {}
+          reject(new Error(msg));
+        };
+
         pyProc.stderr.on('data', d => {
           const txt = d.toString();
-          const m = txt.match(/PROGRESS\s+(\d+)/);
-          if (m) {
-            const fIdx = parseInt(m[1], 10);
-            const pct = Math.min(99, Math.max(3, Math.round((fIdx / totalFrames) * 100)));
-            onProgress({ percent: pct, message: `IA removendo objeto (${pct}% - frame ${fIdx}/${totalFrames})...` });
-          } else {
-            errLog += txt;
+          const lines = txt.split(/\r?\n/);
+          for (const ln of lines) {
+            const m = ln.match(/PROGRESS\s+(\d+)/);
+            if (m) {
+              const fIdx = parseInt(m[1], 10);
+              const pct = Math.min(99, Math.max(3, Math.round((fIdx / totalFrames) * 100)));
+              onProgress({ percent: pct, message: `IA removendo objeto (${pct}% - frame ${fIdx}/${totalFrames})...` });
+            } else if (ln.trim()) {
+              errLog += ln + '\n';
+            }
+          }
+        });
+        pyProc.on('close', code => {
+          if (code !== 0 && !settled) {
+            failAll(errLog.slice(-400) || `IA LaMa encerrou com erro (${code})`);
           }
         });
         ffOut.stderr.on('data', d => { errLog += d.toString(); });
 
         ffOut.on('close', code => {
+          if (settled) return;
           if (code === 0 && fs.existsSync(outputPath)) {
+            settled = true;
             onProgress({ percent: 100, message: 'Remoção com IA concluída!' });
             resolve();
           } else {
-            reject(new Error(errLog.slice(-400) || `Falha na codificação pós-IA (${code})`));
+            failAll(errLog.slice(-400) || `Falha na codificação pós-IA (${code})`);
           }
         });
-        ffOut.on('error', reject);
-        pyProc.on('error', reject);
-        ffIn.on('error', reject);
+        ffOut.on('error', (e) => failAll(e.message));
+        pyProc.on('error', (e) => failAll(e.message));
+        ffIn.on('error', (e) => failAll(e.message));
       });
 
       return { outputPath, duration: totalDur, width, height };

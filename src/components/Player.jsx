@@ -577,12 +577,15 @@ export default function Player({
         return;
       }
       let cancelled = false;
+      const ac = new AbortController();
       const timer = setTimeout(async () => {
         setIsErasePreviewLoading(true);
+        const reqTimeout = setTimeout(() => ac.abort(), 35000);
         try {
           const res = await fetch('/api/erase-preview', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal: ac.signal,
             body: JSON.stringify({
               videoPath: activeClip.videoPath,
               timeSec: activeEraseSourceTime,
@@ -596,11 +599,13 @@ export default function Player({
           }
         } catch {
         } finally {
+          clearTimeout(reqTimeout);
           if (!cancelled) setIsErasePreviewLoading(false);
         }
-      }, 220);
+      }, 250);
       return () => {
         cancelled = true;
+        ac.abort();
         clearTimeout(timer);
       };
     }, [inpaintSig, isPlaying]);

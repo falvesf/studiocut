@@ -29,7 +29,6 @@ def resize_bilinear_hwc(img, out_h, out_w):
 def build_region_mask(h, w, regions):
     """Build (H, W) float32 mask in [0, 1] for rect, ellipse, roundrect."""
     mask = np.zeros((h, w), dtype=np.float32)
-    yy, xx = np.mgrid[0:h, 0:w]
 
     for r in regions:
         rx0 = max(0, int(round((float(r.get("x", 0))) * w)))
@@ -42,8 +41,11 @@ def build_region_mask(h, w, regions):
             continue
 
         shape = r.get("shape", "rect")
-        sub_y = yy[ry0:ry1, rx0:rx1]
-        sub_x = xx[ry0:ry1, rx0:rx1]
+        if shape not in ("ellipse", "roundrect"):
+            mask[ry0:ry1, rx0:rx1] = 1.0
+            continue
+
+        sub_y, sub_x = np.mgrid[ry0:ry1, rx0:rx1]
         cx = (rx0 + rx1) * 0.5
         cy = (ry0 + ry1) * 0.5
         rad_x = max(1.0, (rx1 - rx0) * 0.5)
@@ -58,8 +60,6 @@ def build_region_mask(h, w, regions):
             ay = np.maximum(0.0, np.abs(sub_y - cy) - (rad_y - cr))
             inside = (ax ** 2 + ay ** 2) <= (cr ** 2)
             mask[ry0:ry1, rx0:rx1][inside] = 1.0
-        else:
-            mask[ry0:ry1, rx0:rx1] = 1.0
 
     return mask
 
@@ -210,8 +210,7 @@ def run_stream(model_path, width, height, fps, regions):
             prev_out_patch = None
             stdout_buf.write(raw)
         frame_idx += 1
-        if frame_idx % 5 == 0:
-            print(f"PROGRESS {frame_idx}", file=sys.stderr, flush=True)
+        print(f"PROGRESS {frame_idx}", file=sys.stderr, flush=True)
     stdout_buf.flush()
 
 
