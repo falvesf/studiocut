@@ -369,37 +369,10 @@ export default function MagicEraserPanel({
         </div>
       )}
 
-      {/* Apply button */}
+      {/* Active status note */}
       {regions.length > 0 && (
-        <div className="space-y-2">
-          {bakeProgress && (
-            <div className="p-2.5 rounded-xl bg-slate-900 border border-rose-500/40 space-y-1.5">
-              <div className="flex justify-between text-[10px] font-bold text-rose-300">
-                <span>{bakeProgress.message}</span>
-                <span>{bakeProgress.percent}%</span>
-              </div>
-              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-rose-500 to-indigo-500 transition-all duration-300"
-                  style={{ width: `${bakeProgress.percent}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            disabled={isBaking}
-            onClick={handleBakeToClip}
-            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-500 hover:to-indigo-500 text-white font-bold flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20 cursor-pointer disabled:opacity-50"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>{isBaking ? 'Processando Clipe...' : 'Aplicar no Clipe Agora'}</span>
-          </button>
-
-          <p className="text-[10px] text-slate-400 leading-relaxed text-center">
-            Dica: se preferir, você também pode exportar direto — as marcações ativas são aplicadas automaticamente na renderização final.
-          </p>
+        <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200 text-center leading-relaxed">
+          As marcações ativas já são aplicadas automaticamente na reprodução e na exportação final do vídeo.
         </div>
       )}
     </div>

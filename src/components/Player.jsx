@@ -472,6 +472,106 @@ function OverlayVideoLayer({
   );
 }
 
+// Fast 60fps real-time 4-border interpolation (delogo) canvas for live playback & scrubbing
+function LiveDelogoCanvas({ videoRef, region, isPlaying, currentTime }) {
+  const canvasRef = useRef(null);
+  const offscreenRef = useRef(null);
+
+  useEffect(() => {
+    let rafId = null;
+    const drawFrame = () => {
+      const video = videoRef?.current;
+      const canvas = canvasRef.current;
+      if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const rx = Math.max(0.01, Math.min(0.98, Number(region.x) || 0));
+      const ry = Math.max(0.01, Math.min(0.98, Number(region.y) || 0));
+      const rw = Math.max(0.02, Math.min(0.99 - rx, Number(region.w) || 0.2));
+      const rh = Math.max(0.02, Math.min(0.99 - ry, Number(region.h) || 0.2));
+
+      const pad = 3;
+      const sx = Math.max(0, Math.floor(rx * vw) - pad);
+      const sy = Math.max(0, Math.floor(ry * vh) - pad);
+      const sw = Math.min(vw - sx, Math.ceil(rw * vw) + pad * 2);
+      const sh = Math.min(vh - sy, Math.ceil(rh * vh) + pad * 2);
+      if (sw < 6 || sh < 6) return;
+
+      const cw = Math.min(96, sw);
+      const ch = Math.min(96, sh);
+      if (canvas.width !== cw) canvas.width = cw;
+      if (canvas.height !== ch) canvas.height = ch;
+
+      if (!offscreenRef.current) offscreenRef.current = document.createElement('canvas');
+      const off = offscreenRef.current;
+      if (off.width !== cw) off.width = cw;
+      if (off.height !== ch) off.height = ch;
+
+      const octx = off.getContext('2d', { willReadFrequently: true });
+      octx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch);
+      const src = octx.getImageData(0, 0, cw, ch);
+      const d = src.data;
+      const out = octx.createImageData(cw, ch);
+      const od = out.data;
+
+      // 4-border distance-weighted interpolation (matching FFmpeg delogo)
+      for (let y = 0; y < ch; y++) {
+        const dyTop = y + 1;
+        const dyBot = ch - y;
+        const wTop = 1 / (dyTop * dyTop);
+        const wBot = 1 / (dyBot * dyBot);
+        for (let x = 0; x < cw; x++) {
+          const dxLeft = x + 1;
+          const dxRight = cw - x;
+          const wLeft = 1 / (dxLeft * dxLeft);
+          const wRight = 1 / (dxRight * dxRight);
+          const wSum = wTop + wBot + wLeft + wRight;
+
+          const iTop = x * 4;
+          const iBot = ((ch - 1) * cw + x) * 4;
+          const iLeft = (y * cw) * 4;
+          const iRight = (y * cw + (cw - 1)) * 4;
+          const idx = (y * cw + x) * 4;
+
+          od[idx] = (d[iTop] * wTop + d[iBot] * wBot + d[iLeft] * wLeft + d[iRight] * wRight) / wSum;
+          od[idx + 1] = (d[iTop + 1] * wTop + d[iBot + 1] * wBot + d[iLeft + 1] * wLeft + d[iRight + 1] * wRight) / wSum;
+          od[idx + 2] = (d[iTop + 2] * wTop + d[iBot + 2] * wBot + d[iLeft + 2] * wLeft + d[iRight + 2] * wRight) / wSum;
+          od[idx + 3] = 255;
+        }
+      }
+      canvas.getContext('2d').putImageData(out, 0, 0);
+    };
+
+    drawFrame();
+    if (isPlaying) {
+      const tick = () => {
+        drawFrame();
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    }
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [isPlaying, currentTime, region.x, region.y, region.w, region.h, region.shape]);
+
+  const br = region.shape === 'ellipse' ? '9999px' : region.shape === 'roundrect' ? '14px' : '2px';
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{
+        left: `${(region.x || 0) * 100}%`,
+        top: `${(region.y || 0) * 100}%`,
+        width: `${(region.w || 0.2) * 100}%`,
+        height: `${(region.h || 0.2) * 100}%`,
+        borderRadius: br
+      }}
+      className="absolute pointer-events-none"
+    />
+  );
+}
+
 export default function Player({
   videoUrl,
   currentTime,
@@ -564,7 +664,7 @@ export default function Player({
       if (r.startTime === null || r.startTime === undefined || r.endTime === null || r.endTime === undefined) return true;
       return activeEraseSourceTime >= Number(r.startTime) && activeEraseSourceTime <= Number(r.endTime);
     });
-    const activeInpaintRegions = activeEraseRegionsNow.filter(r => (r.mode || 'inpaint') === 'inpaint' || r.mode === 'delogo');
+    const activeInpaintRegions = activeEraseRegionsNow.filter(r => (r.mode || 'inpaint') === 'inpaint');
     const inpaintSig = JSON.stringify({
       p: activeClip?.videoPath || '',
       t: Number(activeEraseSourceTime.toFixed(2)),
@@ -1823,11 +1923,6 @@ export default function Player({
                         }}
                         className="relative overflow-hidden pointer-events-none"
                       >
-                        {isPlaying && activeInpaintRegions.length > 0 && (
-                          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-slate-950/85 border border-rose-500/40 text-[10px] text-rose-200 font-medium whitespace-nowrap shadow-lg">
-                            Prévia pausada • Clique em &quot;Aplicar no Clipe Agora&quot; para ver no Play
-                          </div>
-                        )}
                         {!isPlaying && liveErasePreviewUrl && activeInpaintRegions.length > 0 && (
                           <img
                             src={liveErasePreviewUrl}
@@ -1835,6 +1930,15 @@ export default function Player({
                             className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                           />
                         )}
+                        {activeEraseRegionsNow.filter(r => r.mode === 'delogo' || (isPlaying && (r.mode || 'inpaint') === 'inpaint')).map((r) => (
+                          <LiveDelogoCanvas
+                            key={`delogo_${r.id}`}
+                            videoRef={videoRef}
+                            region={r}
+                            isPlaying={isPlaying}
+                            currentTime={currentTime}
+                          />
+                        ))}
                         {activeEraseRegionsNow.filter(r => r.mode === 'blur').map((r) => {
                           const blurPx = Math.max(3, Math.round((r.strength || 18) * 0.7));
                           const br = r.shape === 'ellipse' ? '9999px' : r.shape === 'roundrect' ? '14px' : '2px';
