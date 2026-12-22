@@ -504,7 +504,10 @@ export default function Player({
   audioVolume = 1.0,
   autoDucking = 0,
   setSelectedAudioClipId = () => {},
-  transitions = { fadeIn: 0, fadeOut: 0 }
+  transitions = { fadeIn: 0, fadeOut: 0 },
+  activeTab = '',
+  selectedEraseRegionId = null,
+  setSelectedEraseRegionId = () => {}
 }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
@@ -881,6 +884,92 @@ export default function Player({
     const activeScaleY = activeClip?.scaleY !== undefined ? activeClip.scaleY : 1;
     const transX = evaluateKeyframes(activeClip?.keyframes?.posX, activeClipLocalTime, activeClip?.posX || 0);
     const transY = evaluateKeyframes(activeClip?.keyframes?.posY, activeClipLocalTime, activeClip?.posY || 0);
+
+    // Interactive drag & 4-corner resize for Magic Eraser regions
+    const handleEraseRegionPointerDown = (e, region, mediaBoxEl) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (!activeClip || !mediaBoxEl) return;
+      setSelectedEraseRegionId(region.id);
+      const rect = mediaBoxEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const initX = Number(region.x) || 0;
+      const initY = Number(region.y) || 0;
+      const w = Number(region.w) || 0.2;
+      const h = Number(region.h) || 0.2;
+
+      const onMove = (ev) => {
+        const dx = (ev.clientX - startX) / rect.width;
+        const dy = (ev.clientY - startY) / rect.height;
+        const nx = Math.max(0, Math.min(1 - w, initX + dx));
+        const ny = Math.max(0, Math.min(1 - h, initY + dy));
+        setClips(prev => prev.map(c => c.id === activeClip.id ? {
+          ...c,
+          eraseRegions: (c.eraseRegions || []).map(r => r.id === region.id ? { ...r, x: nx, y: ny } : r)
+        } : c));
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+
+    const handleEraseRegionResizeStart = (e, region, corner, mediaBoxEl) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (!activeClip || !mediaBoxEl) return;
+      setSelectedEraseRegionId(region.id);
+      const rect = mediaBoxEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const initX = Number(region.x) || 0;
+      const initY = Number(region.y) || 0;
+      const initW = Number(region.w) || 0.2;
+      const initH = Number(region.h) || 0.2;
+      const minSize = 0.03;
+
+      const onMove = (ev) => {
+        const dx = (ev.clientX - startX) / rect.width;
+        const dy = (ev.clientY - startY) / rect.height;
+        let nx = initX;
+        let ny = initY;
+        let nw = initW;
+        let nh = initH;
+
+        if (corner.includes('e')) nw = Math.max(minSize, Math.min(1 - initX, initW + dx));
+        if (corner.includes('s')) nh = Math.max(minSize, Math.min(1 - initY, initH + dy));
+        if (corner.includes('w')) {
+          const maxShift = initW - minSize;
+          const shift = Math.max(-initX, Math.min(maxShift, dx));
+          nx = initX + shift;
+          nw = initW - shift;
+        }
+        if (corner.includes('n')) {
+          const maxShift = initH - minSize;
+          const shift = Math.max(-initY, Math.min(maxShift, dy));
+          ny = initY + shift;
+          nh = initH - shift;
+        }
+
+        setClips(prev => prev.map(c => c.id === activeClip.id ? {
+          ...c,
+          eraseRegions: (c.eraseRegions || []).map(r => r.id === region.id ? { ...r, x: nx, y: ny, w: nw, h: nh } : r)
+        } : c));
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
 
     // Interactive drag & resize handlers directly on the Player canvas
     const handleStageClipPointerDown = (e, targetClip, isOverlay = false) => {
@@ -1638,6 +1727,76 @@ export default function Player({
                   onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
                 />
 
+                {/* Magic Eraser Interactive Regions Overlay */}
+                {activeTab === 'eraser' && activeClip && isCurrentTrackVisible && Array.isArray(activeClip.eraseRegions) && activeClip.eraseRegions.length > 0 && (() => {
+                  const keyUrl = activeClip?.videoUrl || videoUrl;
+                  const baseMediaAspect = keyUrl ? mediaAspectMap[keyUrl] || null : null;
+                  return (
+                    <div
+                      style={{
+                        transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio * activeScaleX}, ${scaleRatio * activeScaleY})`,
+                        zIndex: 25
+                      }}
+                      className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                    >
+                      <div
+                        style={{
+                          ...(baseMediaAspect
+                            ? {
+                                aspectRatio: `${baseMediaAspect}`,
+                                width: baseMediaAspect < stageAspectRatio ? 'auto' : '100%',
+                                height: baseMediaAspect < stageAspectRatio ? '100%' : 'auto',
+                                maxWidth: '100%',
+                                maxHeight: '100%'
+                              }
+                            : { width: '100%', height: '100%' })
+                        }}
+                        className="relative pointer-events-none"
+                      >
+                        {activeClip.eraseRegions.map((r, rIdx) => {
+                          const isSel = selectedEraseRegionId === r.id;
+                          const br = r.shape === 'ellipse' ? '9999px' : r.shape === 'roundrect' ? '14px' : '3px';
+                          return (
+                            <div
+                              key={r.id}
+                              onPointerDown={(e) => handleEraseRegionPointerDown(e, r, e.currentTarget.parentElement)}
+                              style={{
+                                left: `${(r.x || 0) * 100}%`,
+                                top: `${(r.y || 0) * 100}%`,
+                                width: `${(r.w || 0.2) * 100}%`,
+                                height: `${(r.h || 0.2) * 100}%`,
+                                borderRadius: br,
+                                backgroundColor: r.mode === 'blur' ? 'rgba(99, 102, 241, 0.22)' : 'rgba(244, 63, 94, 0.22)',
+                                border: isSel ? '2px dashed #fb7185' : '1.5px dashed rgba(251, 113, 133, 0.75)',
+                                boxShadow: isSel ? '0 0 12px rgba(244, 63, 94, 0.45)' : 'none'
+                              }}
+                              className="absolute pointer-events-auto cursor-move select-none"
+                            >
+                              <span className="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold shadow pointer-events-none whitespace-nowrap">
+                                #{rIdx + 1} {r.mode === 'blur' ? 'Desfoque' : 'Apagar'}
+                              </span>
+                              {['nw', 'ne', 'sw', 'se'].map((corner) => {
+                                const posCls =
+                                  corner === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
+                                  corner === 'ne' ? '-top-1.5 -right-1.5 cursor-nesw-resize' :
+                                  corner === 'sw' ? '-bottom-1.5 -left-1.5 cursor-nesw-resize' :
+                                  '-bottom-1.5 -right-1.5 cursor-nwse-resize';
+                                return (
+                                  <div
+                                    key={corner}
+                                    onPointerDown={(e) => handleEraseRegionResizeStart(e, r, corner, e.currentTarget.parentElement.parentElement)}
+                                    className={`absolute ${posCls} w-3 h-3 rounded-full bg-white border-2 border-rose-500 shadow pointer-events-auto`}
+                                  />
+                                );
+                              })}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Vignette overlay for fine color adjustments */}
                 {vignetteStrength > 0 && isCurrentTrackVisible && (
                   <div
@@ -1649,8 +1808,8 @@ export default function Player({
                   />
                 )}
 
-                {/* Interactive Corner Resize Box for Selected Base Clip (hidden during playback, fitted to actual media aspect) */}
-                {activeClip && selectedClipId === activeClip.id && isCurrentTrackVisible && !isPlaying && (() => {
+                {/* Interactive Corner Resize Box for Selected Base Clip (hidden during playback or eraser mode) */}
+                {activeClip && selectedClipId === activeClip.id && isCurrentTrackVisible && !isPlaying && activeTab !== 'eraser' && (() => {
                   const keyUrl = activeClip?.videoUrl || videoUrl;
                   const baseMediaAspect = keyUrl ? mediaAspectMap[keyUrl] || null : null;
                   return (

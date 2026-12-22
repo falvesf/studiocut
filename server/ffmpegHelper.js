@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1677,6 +1678,36 @@ export function executeRender({
           if (aTempoStr) aFilters += `,${aTempoStr}`;
         }
       }
+
+      // Apply Magic Eraser / Object Removal regions if present on clip
+      let eraseComplexChain = null;
+      let vPreEraseFilters = vFilters;
+      if (Array.isArray(c.eraseRegions) && c.eraseRegions.length > 0) {
+        const srcMeta = videoInfoMap[srcPath] || { width: canvasW || 1920, height: canvasH || 1080 };
+        const srcW = srcMeta.width || canvasW || 1920;
+        const srcH = srcMeta.height || canvasH || 1080;
+        const mappedRegions = c.eraseRegions.map((r) => {
+          if (r.startTime === null || r.startTime === undefined || r.endTime === null || r.endTime === undefined) {
+            return r;
+          }
+          const localS = Math.max(0, (Number(r.startTime) - c.start) / speed);
+          const localE = Math.min(scaledDur, (Number(r.endTime) - c.start) / speed);
+          if (localE <= localS) return null;
+          return { ...r, startTime: localS, endTime: localE };
+        }).filter(Boolean);
+
+        if (mappedRegions.length > 0) {
+          eraseComplexChain = buildClipEraseFilterChain(
+            mappedRegions,
+            srcW,
+            srcH,
+            path.dirname(outputVideo),
+            tempSegmentFiles,
+            `er_${idx}`
+          );
+          vFilters = '';
+        }
+      }
       if (srcHasAudio && !muteOriginal && !mutedTrackIds.has(c.trackId) && !c.muted && !c.audioExtracted && c.denoiseLevel && c.denoiseLevel !== 'none') {
         const dn = buildDenoiseAudioFilter(c.denoiseLevel);
         if (dn) aFilters += `,${dn}`;
@@ -1709,7 +1740,13 @@ export function executeRender({
         const preLabel = `pre_v${idx}`;
         const bgSub = `bgsub_${idx}`;
         const fgSub = `fgsub_${idx}`;
-        filterParts.push(`[${vSrc}:v]${vFilters}[${preLabel}]`);
+        if (eraseComplexChain) {
+          const erIn = `er_in_${idx}`;
+          filterParts.push(`[${vSrc}:v]${vPreEraseFilters}[${erIn}]`);
+          filterParts.push(...eraseComplexChain.buildSteps(erIn, preLabel));
+        } else {
+          filterParts.push(`[${vSrc}:v]${vFilters}[${preLabel}]`);
+        }
         filterParts.push(`[${preLabel}]split=2[${bgSub}_in][${fgSub}_in]`);
         filterParts.push(`[${bgSub}_in]scale=${blurW}:${blurH}:force_original_aspect_ratio=increase,crop=${blurW}:${blurH},boxblur=${scaledBlur}:2,scale=${targetCanvasW}:${targetCanvasH}:flags=bilinear,eq=brightness=-0.08,setsar=1[${bgSub}]`);
 
@@ -1846,7 +1883,20 @@ export function executeRender({
       }
 
       const vTargetLbl = hasClipAnim ? `preanim_${idx}` : vLabel;
-      filterParts.push(`[${vSrc}:v]${vFilters}[${vTargetLbl}]`);
+      if (eraseComplexChain) {
+        const erIn = `er_in_${idx}`;
+        const erOut = `er_out_${idx}`;
+        filterParts.push(`[${vSrc}:v]${vPreEraseFilters}[${erIn}]`);
+        filterParts.push(...eraseComplexChain.buildSteps(erIn, erOut));
+        const tail = vFilters.replace(/^,/, '');
+        if (tail) {
+          filterParts.push(`[${erOut}]${tail}[${vTargetLbl}]`);
+        } else {
+          filterParts.push(`[${erOut}]null[${vTargetLbl}]`);
+        }
+      } else {
+        filterParts.push(`[${vSrc}:v]${vFilters}[${vTargetLbl}]`);
+      }
       if (hasClipAnim) {
         appendClipAnimationFilters(filterParts, c, scaledDur, targetCanvasW, targetCanvasH, idx, vTargetLbl, vLabel, projectHasXfade, inPadF, outPadF);
       }
@@ -2533,5 +2583,291 @@ export async function enhanceMediaWithAI({
     return { outputPath, duration: clipDur };
   } finally {
     try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+  }
+}
+
+// ============================================================
+// MAGIC ERASER / OBJECT & TEXT REMOVAL (delogo / removelogo / blur)
+// ============================================================
+
+const CRC32_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32Buf(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32Buf(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function clampEraseBox(region, width, height) {
+  const wTotal = Math.max(16, Math.round(width));
+  const hTotal = Math.max(16, Math.round(height));
+  let x = Math.round((Number(region.x) || 0) * wTotal);
+  let y = Math.round((Number(region.y) || 0) * hTotal);
+  let w = Math.round((Number(region.w) || 0.1) * wTotal);
+  let h = Math.round((Number(region.h) || 0.1) * hTotal);
+
+  x = Math.max(1, Math.min(wTotal - 6, x));
+  y = Math.max(1, Math.min(hTotal - 6, y));
+  w = Math.max(4, Math.min(wTotal - 1 - x, w));
+  h = Math.max(4, Math.min(hTotal - 1 - y, h));
+  return { x, y, w, h };
+}
+
+function writeEraseMaskPng(width, height, regions, outPath) {
+  const W = Math.max(16, Math.round(width));
+  const H = Math.max(16, Math.round(height));
+  const stride = W + 1;
+  const raw = Buffer.alloc(stride * H, 0);
+
+  for (const r of regions) {
+    const { x, y, w, h } = clampEraseBox(r, W, H);
+    const shape = r.shape || 'rect';
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const rx = Math.max(1, w / 2);
+    const ry = Math.max(1, h / 2);
+    const cornerR = Math.min(rx, ry) * 0.35;
+
+    const xEnd = Math.min(W - 2, x + w);
+    const yEnd = Math.min(H - 2, y + h);
+    for (let py = Math.max(1, y); py <= yEnd; py++) {
+      const rowOff = py * stride + 1;
+      for (let px = Math.max(1, x); px <= xEnd; px++) {
+        let inside = true;
+        if (shape === 'ellipse') {
+          const dx = (px - cx) / rx;
+          const dy = (py - cy) / ry;
+          inside = (dx * dx + dy * dy) <= 1.0;
+        } else if (shape === 'roundrect') {
+          const ax = Math.max(0, Math.abs(px - cx) - (rx - cornerR));
+          const ay = Math.max(0, Math.abs(py - cy) - (ry - cornerR));
+          inside = (ax * ax + ay * ay) <= (cornerR * cornerR);
+        }
+        if (inside) {
+          raw[rowOff + px] = 255;
+        }
+      }
+    }
+  }
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(W, 0);
+  ihdr.writeUInt32BE(H, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 0;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const idat = zlib.deflateSync(raw, { level: 6 });
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const png = Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0))
+  ]);
+  fs.writeFileSync(outPath, png);
+}
+
+export function buildClipEraseFilterChain(regions, width, height, tmpDir, tempFilesToClean, prefix = 'er') {
+  const valid = (regions || []).filter(r => r && Number(r.w) > 0 && Number(r.h) > 0);
+  if (valid.length === 0) return null;
+
+  const buildSteps = (inLabel, outLabel) => {
+    const steps = [];
+    let cur = inLabel;
+
+    const getEnableExpr = (r) => {
+      if (r.startTime !== null && r.startTime !== undefined && r.endTime !== null && r.endTime !== undefined) {
+        const s = Math.max(0, Number(r.startTime)).toFixed(3);
+        const e = Math.max(Number(s) + 0.01, Number(r.endTime)).toFixed(3);
+        return `between(t\\,${s}\\,${e})`;
+      }
+      return null;
+    };
+
+    valid.forEach((r, i) => {
+      const isLast = i === valid.length - 1;
+      const next = isLast ? outLabel : `${prefix}_s${i}`;
+      const { x, y, w, h } = clampEraseBox(r, width, height);
+      const enableExpr = getEnableExpr(r);
+      const enableOpt = enableExpr ? `:enable='${enableExpr}'` : '';
+      const mode = r.mode || 'inpaint';
+      const shape = r.shape || 'rect';
+
+      if (mode === 'blur') {
+        const sigma = Math.max(6, Math.min(40, Number(r.strength || 18)));
+        const b0 = `${prefix}_b0_${i}`;
+        const b1 = `${prefix}_b1_${i}`;
+        const b2 = `${prefix}_b2_${i}`;
+        if (shape === 'ellipse' || shape === 'roundrect') {
+          const maskPath = path.join(tmpDir, `_erase_mask_${prefix}_${i}_${Date.now()}.png`);
+          writeEraseMaskPng(width, height, [r], maskPath);
+          tempFilesToClean.push(maskPath);
+          const escMask = maskPath.replace(/\\/g, '/').replace(/:/g, '\\:');
+          const mLbl = `${prefix}_m_${i}`;
+          const bBlur = `${prefix}_bbl_${i}`;
+          const bAlpha = `${prefix}_bal_${i}`;
+          steps.push(`[${cur}]split=2[${b0}][${b1}]`);
+          steps.push(`[${b1}]gblur=sigma=${sigma}[${bBlur}]`);
+          steps.push(`movie='${escMask}',format=gray[${mLbl}]`);
+          steps.push(`[${bBlur}][${mLbl}]alphamerge[${bAlpha}]`);
+          steps.push(`[${b0}][${bAlpha}]overlay=0:0${enableOpt}[${next}]`);
+        } else {
+          steps.push(`[${cur}]split=2[${b0}][${b1}]`);
+          steps.push(`[${b1}]crop=${w}:${h}:${x}:${y},gblur=sigma=${sigma}[${b2}]`);
+          steps.push(`[${b0}][${b2}]overlay=${x}:${y}${enableOpt}[${next}]`);
+        }
+      } else {
+        if (shape === 'ellipse' || shape === 'roundrect') {
+          const maskPath = path.join(tmpDir, `_erase_mask_${prefix}_${i}_${Date.now()}.png`);
+          writeEraseMaskPng(width, height, [r], maskPath);
+          tempFilesToClean.push(maskPath);
+          const escMask = maskPath.replace(/\\/g, '/').replace(/:/g, '\\:');
+          steps.push(`[${cur}]removelogo=filename='${escMask}'${enableOpt}[${next}]`);
+        } else {
+          steps.push(`[${cur}]delogo=x=${x}:y=${y}:w=${w}:h=${h}${enableOpt}[${next}]`);
+        }
+      }
+      cur = next;
+    });
+
+    return steps;
+  };
+
+  return { buildSteps };
+}
+
+export async function eraseObjectPreviewFrame(inputPath, timeSec, regions, outputImagePath) {
+  const info = await probeMedia(inputPath);
+  const width = info?.width || 1920;
+  const height = info?.height || 1080;
+  const tempFiles = [];
+
+  try {
+    const chain = buildClipEraseFilterChain(regions, width, height, path.dirname(outputImagePath), tempFiles, 'prev');
+    const args = ['-y'];
+    const isImg = /\.(png|jpe?g|webp|bmp|gif)$/i.test(inputPath);
+    if (!isImg && Number(timeSec) > 0) {
+      args.push('-ss', String(Number(timeSec).toFixed(3)));
+    }
+    args.push('-i', inputPath);
+
+    if (chain) {
+      const steps = chain.buildSteps('0:v', 'vout');
+      args.push('-filter_complex', steps.join(';'), '-map', '[vout]');
+    }
+    args.push('-frames:v', '1', '-q:v', '2', outputImagePath);
+
+    await new Promise((resolve, reject) => {
+      const proc = spawn(getFFmpegPath(), args);
+      let stderr = '';
+      proc.stderr.on('data', d => { stderr += d.toString(); });
+      proc.on('close', code => {
+        if (code === 0 && fs.existsSync(outputImagePath)) resolve(outputImagePath);
+        else reject(new Error(stderr.slice(-300) || `Falha na prévia (${code})`));
+      });
+      proc.on('error', reject);
+    });
+    return outputImagePath;
+  } finally {
+    for (const f of tempFiles) {
+      try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch {}
+    }
+  }
+}
+
+export async function eraseObjectFromVideo(inputPath, outputPath, regions, onProgress = () => {}, useNvenc = true) {
+  const info = await probeMedia(inputPath);
+  const width = info?.width || 1920;
+  const height = info?.height || 1080;
+  const totalDur = Number(info?.duration) || 1;
+  const hw = await detectHardwareCapabilities();
+  const tempFiles = [];
+
+  try {
+    const chain = buildClipEraseFilterChain(regions, width, height, path.dirname(outputPath), tempFiles, 'bake');
+    const args = ['-y', '-i', inputPath];
+
+    if (chain) {
+      const steps = chain.buildSteps('0:v', 'vout');
+      args.push('-filter_complex', steps.join(';'), '-map', '[vout]');
+    } else {
+      args.push('-map', '0:v:0');
+    }
+
+    if (info?.hasAudio) {
+      args.push('-map', '0:a:0', '-c:a', 'copy');
+    } else {
+      args.push('-an');
+    }
+
+    if (useNvenc && hw.isHardwareAccelerated) {
+      if (hw.encoderType === 'nvenc') {
+        args.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '20', '-b:v', '0', '-pix_fmt', 'yuv420p');
+      } else if (hw.encoderType === 'qsv') {
+        args.push('-c:v', 'h264_qsv', '-global_quality', '21', '-preset', 'medium', '-pix_fmt', 'nv12');
+      } else if (hw.encoderType === 'amf') {
+        args.push('-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '21', '-qp_p', '21', '-pix_fmt', 'yuv420p');
+      } else {
+        args.push('-c:v', 'libx264', '-preset', 'fast', '-crf', '20', '-pix_fmt', 'yuv420p');
+      }
+    } else {
+      args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p');
+    }
+
+    args.push('-movflags', '+faststart', outputPath);
+
+    await new Promise((resolve, reject) => {
+      const proc = spawn(getFFmpegPath(), args);
+      let stderr = '';
+      const timeRegex = /time=(\d{2}):(\d{2}):(\d{2}\.\d{2})/;
+      proc.stderr.on('data', d => {
+        const chunk = d.toString();
+        stderr += chunk;
+        const m = chunk.match(timeRegex);
+        if (m && totalDur > 0) {
+          const secs = parseInt(m[1]) * 3600 + parseInt(m[2]) * 60 + parseFloat(m[3]);
+          const pct = Math.min(99, Math.round((secs / totalDur) * 100));
+          onProgress({ percent: pct, message: `Removendo objeto do vídeo (${pct}%)...` });
+        }
+      });
+      proc.on('close', code => {
+        if (code === 0 && fs.existsSync(outputPath)) {
+          onProgress({ percent: 100, message: 'Remoção concluída!' });
+          resolve(outputPath);
+        } else {
+          reject(new Error(stderr.slice(-400) || `Falha na remoção (${code})`));
+        }
+      });
+      proc.on('error', reject);
+    });
+
+    return { outputPath, duration: totalDur, width, height };
+  } finally {
+    for (const f of tempFiles) {
+      try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch {}
+    }
   }
 }

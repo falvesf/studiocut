@@ -23,7 +23,9 @@ import {
   getRealEsrganPath,
   removeVocalsFromMedia,
   denoiseAudioFromMedia,
-  getFFmpegPath
+  getFFmpegPath,
+  eraseObjectPreviewFrame,
+  eraseObjectFromVideo
 } from './ffmpegHelper.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -883,6 +885,82 @@ app.post('/api/enhance-ai', async (req, res) => {
     res.end();
   } catch (err) {
     sendEvent('error', { error: err.message });
+    res.end();
+  }
+});
+
+// Magic Eraser: Quick Single-Frame Preview
+app.post('/api/erase-preview', async (req, res) => {
+  try {
+    const { videoPath, timeSec = 0, regions = [] } = req.body || {};
+    const resolvedPath = resolveMediaPath(videoPath);
+    if (!resolvedPath || !fs.existsSync(resolvedPath)) {
+      return res.status(400).json({ error: 'Mídia não encontrada para prévia.' });
+    }
+    if (!Array.isArray(regions) || regions.length === 0) {
+      return res.status(400).json({ error: 'Nenhuma área demarcada para remoção.' });
+    }
+    const outName = `erase_prev_${Date.now()}.jpg`;
+    const outPath = path.join(OUTPUT_DIR, outName);
+    await eraseObjectPreviewFrame(resolvedPath, Number(timeSec) || 0, regions, outPath);
+    res.json({ ok: true, previewUrl: `/output/${outName}` });
+  } catch (err) {
+    console.error('[ErasePreview] Erro:', err);
+    res.status(500).json({ error: err.message || 'Falha ao gerar prévia de remoção.' });
+  }
+});
+
+// Magic Eraser: Bake object/text removal into a new clean video/image file (SSE progress)
+app.post('/api/erase-object', async (req, res) => {
+  const { videoPath, regions = [], useNvenc = true } = req.body || {};
+  const resolvedPath = resolveMediaPath(videoPath);
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+
+  const sendEvent = (type, payload) => {
+    res.write(`data: ${JSON.stringify({ type, ...payload })}\n\n`);
+  };
+
+  if (!resolvedPath || !fs.existsSync(resolvedPath)) {
+    sendEvent('error', { error: 'Mídia não encontrada no servidor.' });
+    return res.end();
+  }
+  if (!Array.isArray(regions) || regions.length === 0) {
+    sendEvent('error', { error: 'Demarque ao menos uma área no vídeo antes de aplicar.' });
+    return res.end();
+  }
+
+  const ext = path.extname(resolvedPath).toLowerCase();
+  const isImg = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'].includes(ext);
+  const outFilename = `erased_${Date.now()}${isImg ? '.png' : '.mp4'}`;
+  const outputPath = path.join(UPLOADS_DIR, outFilename);
+
+  try {
+    if (isImg) {
+      sendEvent('progress', { percent: 30, message: 'Aplicando remoção mágica na imagem...' });
+      await eraseObjectPreviewFrame(resolvedPath, 0, regions, outputPath);
+      sendEvent('progress', { percent: 100, message: 'Remoção concluída!' });
+    } else {
+      await eraseObjectFromVideo(
+        resolvedPath,
+        outputPath,
+        regions,
+        (prog) => sendEvent('progress', prog),
+        useNvenc !== false
+      );
+    }
+    googleDrive.scheduleAutoSync(getSyncDirs);
+    sendEvent('complete', {
+      url: `/media/${outFilename}`,
+      path: outputPath,
+      filename: outFilename
+    });
+    res.end();
+  } catch (err) {
+    console.error('[EraseObject] Erro:', err);
+    sendEvent('error', { error: err.message || 'Falha ao processar remoção.' });
     res.end();
   }
 });

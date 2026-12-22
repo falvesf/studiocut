@@ -14,7 +14,8 @@ import {
   Cpu,
   Loader2,
   Shapes,
-  Wand2
+  Wand2,
+  Eraser
 } from 'lucide-react';
 import { uploadMediaWithProgress } from './utils/uploadHelper.js';
 
@@ -26,6 +27,7 @@ import TransformPanel from './components/TransformPanel.jsx';
 import SpeedPanel from './components/SpeedPanel.jsx';
 import AudioPanel from './components/AudioPanel.jsx';
 import EnhancePanel from './components/EnhancePanel.jsx';
+import MagicEraserPanel from './components/MagicEraserPanel.jsx';
 import SubtitlesPanel from './components/SubtitlesPanel.jsx';
 import TransitionsPanel from './components/TransitionsPanel.jsx';
 import AnimationsPanel from './components/AnimationsPanel.jsx';
@@ -59,6 +61,7 @@ export default function App() {
   const [clips, setClips] = useState([]);
   const [selectedClipId, setSelectedClipId] = useState(null);
   const [selectedClipIds, setSelectedClipIds] = useState([]);
+  const [selectedEraseRegionId, setSelectedEraseRegionId] = useState(null);
   const [isRemixing, setIsRemixing] = useState(false);
 
   const loadInitialUiPrefs = () => {
@@ -1776,7 +1779,7 @@ export default function App() {
     }
   };
 
-  const VIDEO_SUB_TABS = ['transform', 'animations', 'trim', 'speed', 'enhance'];
+  const VIDEO_SUB_TABS = ['transform', 'animations', 'trim', 'speed', 'enhance', 'eraser'];
   const FX_SUB_TABS = ['transitions', 'elements', 'overlay'];
 
   const tabs = [
@@ -1883,6 +1886,9 @@ export default function App() {
           autoDucking={autoDucking}
           setSelectedAudioClipId={handleSelectAudioClip}
           transitions={transitions}
+          activeTab={activeTab}
+          selectedEraseRegionId={selectedEraseRegionId}
+          setSelectedEraseRegionId={setSelectedEraseRegionId}
         />
 
         {/* Right Sidebar: Tools & Tabs */}
@@ -1920,7 +1926,8 @@ export default function App() {
                 { id: 'animations', label: 'Animações', icon: Wand2 },
                 { id: 'trim', label: 'Corte', icon: Scissors },
                 { id: 'speed', label: 'Velocidade', icon: Gauge },
-                { id: 'enhance', label: 'Melhorar / IA', icon: Sparkles }
+                { id: 'enhance', label: 'Melhorar / IA', icon: Sparkles },
+                { id: 'eraser', label: 'Apagar Objeto', icon: Eraser }
               ].map(sub => {
                 const SubIcon = sub.icon;
                 const active = activeTab === sub.id;
@@ -2100,6 +2107,17 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'eraser' && (
+              <MagicEraserPanel
+                clips={clips}
+                selectedClipId={selectedClipId}
+                onUpdateClip={(clipId, patch) => setClips(prev => prev.map(c => c.id === clipId ? { ...c, ...patch } : c))}
+                selectedRegionId={selectedEraseRegionId}
+                setSelectedRegionId={setSelectedEraseRegionId}
+                currentTime={currentTime}
+              />
+            )}
+
             {activeTab === 'enhance' && (
               <EnhancePanel
                 enhancement={enhancement}
@@ -2112,6 +2130,17 @@ export default function App() {
                 setClips={setClips}
                 selectedClipId={selectedClipId}
                 selectedClipIds={selectedClipIds}
+              />
+            )}
+
+            {activeTab === 'eraser' && (
+              <MagicEraserPanel
+                clips={clips}
+                selectedClipId={selectedClipId}
+                onUpdateClip={(clipId, patch) => setClips(prev => prev.map(c => c.id === clipId ? { ...c, ...patch } : c))}
+                selectedRegionId={selectedEraseRegionId}
+                setSelectedRegionId={setSelectedEraseRegionId}
+                currentTime={currentTime}
               />
             )}
 
