@@ -17,11 +17,13 @@ export default function MagicEraserPanel({
   onUpdateClip = () => {},
   selectedRegionId = null,
   setSelectedRegionId = () => {},
-  currentTime = 0
+  currentTime = 0,
+  bgAiJob = null,
+  onStartAiErase = null
 }) {
   const { showAlert } = useDialog();
-  const [isBaking, setIsBaking] = useState(false);
-  const [bakeProgress, setBakeProgress] = useState(null);
+  const isBaking = Boolean(bgAiJob?.type === 'erase');
+  const bakeProgress = bgAiJob?.type === 'erase' ? bgAiJob : null;
 
   const selectedClip = clips.find(c => c.id === selectedClipId) || clips[0];
 
@@ -83,53 +85,13 @@ export default function MagicEraserPanel({
 
   const handleBakeToClip = async () => {
     if (regions.length === 0) return;
-    setIsBaking(true);
-    setBakeProgress({ percent: 5, message: 'Iniciando remoção no clipe...' });
-    try {
-      const response = await fetch('/api/erase-object', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          videoPath: selectedClip.videoPath,
-          regions,
-          useNvenc: true
-        })
+    if (onStartAiErase) {
+      onStartAiErase({
+        clipId: selectedClip.id,
+        videoPath: selectedClip.videoPath,
+        regions,
+        clipLabel: selectedClip.videoName || 'Clipe'
       });
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split('\n\n');
-        buffer = parts.pop() || '';
-        for (const chunk of parts) {
-          if (!chunk.startsWith('data: ')) continue;
-          const ev = JSON.parse(chunk.slice(6));
-          if (ev.type === 'progress') {
-            setBakeProgress({ percent: ev.percent || 0, message: ev.message || 'Processando...' });
-          } else if (ev.type === 'error') {
-            throw new Error(ev.error || 'Falha ao aplicar remoção.');
-          } else if (ev.type === 'complete') {
-            onUpdateClip(selectedClip.id, {
-              originalVideoUrl: selectedClip.originalVideoUrl || selectedClip.videoUrl,
-              originalVideoPath: selectedClip.originalVideoPath || selectedClip.videoPath,
-              videoUrl: ev.url,
-              videoPath: ev.path,
-              eraseRegions: []
-            });
-            setSelectedRegionId(null);
-          }
-        }
-      }
-    } catch (err) {
-      await showAlert(err.message || 'Erro ao aplicar remoção no clipe.', 'Erro');
-    } finally {
-      setIsBaking(false);
-      setBakeProgress(null);
     }
   };
 

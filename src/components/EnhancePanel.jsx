@@ -84,14 +84,16 @@ export default function EnhancePanel({
   clips = [],
   setClips = () => {},
   selectedClipId = null,
-  selectedClipIds = []
+  selectedClipIds = [],
+  bgAiJob = null,
+  onStartAiEnhance = null
 }) {
   const { showAlert } = useDialog();
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [applyScope, setApplyScope] = useState('selected'); // 'selected' | 'all'
   const [aiAvailable, setAiAvailable] = useState(false);
-  const [aiProgress, setAiProgress] = useState(null); // { percent, message }
+  const aiProgress = bgAiJob?.type === 'enhance' ? bgAiJob : null;
   const [aiModel, setAiModel] = useState('auto'); // 'auto' | 'realesrgan-x4plus' | 'realesr-animevideov3'
   const [subMode, setSubMode] = useState('adjust'); // 'adjust' | 'presets'
 
@@ -248,72 +250,17 @@ export default function EnhancePanel({
       ? 'realesrgan-x4plus'
       : aiModel;
 
-    setAiProgress({ percent: 5, message: 'Iniciando motor de IA (Real-ESRGAN)...' });
-
-    try {
-      const response = await fetch('/api/enhance-ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          inputPath: srcPath,
-          isImage: isImg,
-          start: isImg ? 0 : (selectedClip.start || 0),
-          end: isImg ? 0 : (selectedClip.end || 0),
-          scale: 2,
-          model: chosenModel
-        })
+    if (onStartAiEnhance) {
+      onStartAiEnhance({
+        clipId: selectedClip.id,
+        inputPath: srcPath,
+        isImage: isImg,
+        start: isImg ? 0 : (selectedClip.start || 0),
+        end: isImg ? 0 : (selectedClip.end || 0),
+        scale: 2,
+        model: chosenModel,
+        clipLabel: `Trecho ${selectedClipIndex + 1}`
       });
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split('\n\n');
-        buffer = events.pop() || '';
-
-        for (const ev of events) {
-          const lines = ev.split('\n');
-          let eventType = '';
-          let dataStr = '';
-          for (const l of lines) {
-            if (l.startsWith('event: ')) eventType = l.slice(7).trim();
-            if (l.startsWith('data: ')) dataStr = l.slice(6).trim();
-          }
-          if (!dataStr) continue;
-          const data = JSON.parse(dataStr);
-          if (eventType === 'progress') {
-            setAiProgress(data);
-          } else if (eventType === 'complete') {
-            setClips(prev => prev.map(c => {
-              if (c.id !== selectedClip.id) return c;
-              if (isImg) {
-                return { ...c, videoUrl: data.url, videoPath: data.path, aiEnhanced: true };
-              }
-              const newDur = data.duration || Math.max(0.1, (c.end || 0) - (c.start || 0));
-              return {
-                ...c,
-                videoUrl: data.url,
-                videoPath: data.path,
-                start: 0,
-                end: newDur,
-                aiEnhanced: true
-              };
-            }));
-            setAiProgress(null);
-            showAlert('Restauração por IA concluída! A pré-visualização já foi atualizada.');
-          } else if (eventType === 'error') {
-            setAiProgress(null);
-            showAlert('Erro na restauração por IA: ' + data.error);
-          }
-        }
-      }
-    } catch (err) {
-      setAiProgress(null);
-      showAlert('Erro ao executar IA: ' + err.message);
     }
   };
 

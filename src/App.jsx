@@ -164,6 +164,7 @@ export default function App() {
   const [selectedClipId, setSelectedClipId] = useState(null);
   const [selectedClipIds, setSelectedClipIds] = useState([]);
   const [selectedEraseRegionId, setSelectedEraseRegionId] = useState(null);
+  const [bgAiJob, setBgAiJob] = useState(null); // { type: 'enhance'|'erase', clipId, title, percent, message }
   const [isRemixing, setIsRemixing] = useState(false);
 
   const loadInitialUiPrefs = () => {
@@ -1793,6 +1794,130 @@ export default function App() {
     }
   };
 
+  const handleStartAiEnhanceJob = async ({ clipId, inputPath, isImage, start, end, scale = 2, model, clipLabel }) => {
+    if (bgAiJob) {
+      showAlert('Já existe um processamento de IA em andamento. Aguarde a conclusão.');
+      return;
+    }
+    setBgAiJob({
+      type: 'enhance',
+      clipId,
+      title: `Restauração IA (${clipLabel || 'Trecho'})`,
+      percent: 5,
+      message: 'Iniciando motor de IA (Real-ESRGAN)...'
+    });
+    try {
+      const response = await fetch('/api/enhance-ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inputPath, isImage, start, end, scale, model })
+      });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
+        for (const ev of events) {
+          const lines = ev.split('\n');
+          let eventType = 'message';
+          let dataStr = '';
+          for (const line of lines) {
+            if (line.startsWith('event: ')) eventType = line.slice(7).trim();
+            else if (line.startsWith('data: ')) dataStr = line.slice(6).trim();
+          }
+          if (!dataStr) continue;
+          const data = JSON.parse(dataStr);
+          if (eventType === 'progress') {
+            setBgAiJob(prev => prev ? { ...prev, percent: data.percent || 0, message: data.message || 'Processando...' } : prev);
+          } else if (eventType === 'complete') {
+            setClips(prev => prev.map(c => {
+              if (c.id !== clipId) return c;
+              if (isImage) {
+                return { ...c, videoUrl: data.url, videoPath: data.path, aiEnhanced: true };
+              }
+              const newDur = data.duration || Math.max(0.1, (c.end || 0) - (c.start || 0));
+              return {
+                ...c,
+                videoUrl: data.url,
+                videoPath: data.path,
+                start: 0,
+                end: newDur,
+                aiEnhanced: true
+              };
+            }));
+            setBgAiJob(null);
+            showAlert('Restauração por IA concluída! A pré-visualização já foi atualizada.');
+          } else if (eventType === 'error') {
+            setBgAiJob(null);
+            showAlert('Erro na restauração por IA: ' + data.error);
+          }
+        }
+      }
+    } catch (err) {
+      setBgAiJob(null);
+      showAlert('Erro ao executar IA: ' + err.message);
+    }
+  };
+
+  const handleStartAiEraseJob = async ({ clipId, videoPath: srcPath, regions, clipLabel }) => {
+    if (bgAiJob) {
+      showAlert('Já existe um processamento de IA em andamento. Aguarde a conclusão.');
+      return;
+    }
+    setBgAiJob({
+      type: 'erase',
+      clipId,
+      title: `IA Apagar Objeto (${clipLabel || 'Trecho'})`,
+      percent: 4,
+      message: 'Iniciando remoção neural por IA...'
+    });
+    try {
+      const response = await fetch('/api/erase-object', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoPath: srcPath, regions, useNvenc: true })
+      });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+        for (const chunk of parts) {
+          if (!chunk.startsWith('data: ')) continue;
+          const ev = JSON.parse(chunk.slice(6));
+          if (ev.type === 'progress') {
+            setBgAiJob(prev => prev ? { ...prev, percent: ev.percent || 0, message: ev.message || 'Processando...' } : prev);
+          } else if (ev.type === 'error') {
+            throw new Error(ev.error || 'Falha ao aplicar remoção.');
+          } else if (ev.type === 'complete') {
+            setClips(prev => prev.map(c => c.id === clipId ? {
+              ...c,
+              originalVideoUrl: c.originalVideoUrl || c.videoUrl,
+              originalVideoPath: c.originalVideoPath || c.videoPath,
+              videoUrl: ev.url,
+              videoPath: ev.path,
+              eraseRegions: []
+            } : c));
+            setSelectedEraseRegionId(null);
+            setBgAiJob(null);
+            showAlert('Remoção de objeto por IA concluída!');
+          }
+        }
+      }
+    } catch (err) {
+      setBgAiJob(null);
+      showAlert('Erro ao aplicar remoção por IA: ' + err.message);
+    }
+  };
+
   const handleSelectClip = (clipId, preserveMulti = false) => {
     setSelectedClipId(clipId);
     if (!preserveMulti) {
@@ -2247,6 +2372,8 @@ export default function App() {
                 setClips={setClips}
                 selectedClipId={selectedClipId}
                 selectedClipIds={selectedClipIds}
+                bgAiJob={bgAiJob}
+                onStartAiEnhance={handleStartAiEnhanceJob}
               />
             )}
 
@@ -2258,6 +2385,8 @@ export default function App() {
                 selectedRegionId={selectedEraseRegionId}
                 setSelectedRegionId={setSelectedEraseRegionId}
                 currentTime={currentTime}
+                bgAiJob={bgAiJob}
+                onStartAiErase={handleStartAiEraseJob}
               />
             )}
 
@@ -2451,6 +2580,26 @@ export default function App() {
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Global Background AI Job Progress Pill (persists across tab switches) */}
+      {bgAiJob && (
+        <div className="fixed bottom-4 left-4 z-50 w-80 bg-slate-900/95 border border-emerald-500/50 rounded-2xl shadow-2xl p-3.5 backdrop-blur-md space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Loader2 className="w-4 h-4 text-emerald-400 animate-spin shrink-0" />
+              <span className="text-xs font-bold text-white truncate">{bgAiJob.title}</span>
+            </div>
+            <span className="text-xs font-mono font-bold text-emerald-300 shrink-0">{bgAiJob.percent || 0}%</span>
+          </div>
+          <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700/70">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 via-cyan-400 to-indigo-500 transition-all duration-300"
+              style={{ width: `${Math.max(4, bgAiJob.percent || 0)}%` }}
+            />
+          </div>
+          <p className="text-[10px] text-slate-300 truncate">{bgAiJob.message}</p>
         </div>
       )}
 

@@ -170,6 +170,10 @@ def run_stream(model_path, width, height, fps, regions):
     stdout_buf = sys.stdout.buffer
 
     frame_idx = 0
+    prev_out_patch = None
+    prev_crop_gray = None
+    prev_bbox = None
+
     while True:
         raw = stdin_buf.read(frame_bytes)
         if not raw or len(raw) < frame_bytes:
@@ -178,9 +182,32 @@ def run_stream(model_path, width, height, fps, regions):
         active = filter_regions_for_time(regions, t_sec)
         if active:
             arr = np.frombuffer(raw, dtype=np.uint8).reshape((height, width, 3))
-            out_arr = inpaint_frame(session, arr, active)
+            # Check if the surrounding context barely changed from previous frame (e.g. static watermark/background)
+            reused = False
+            if prev_out_patch is not None and prev_bbox is not None and len(active) == 1:
+                y0, y1, x0, x1 = prev_bbox
+                cur_crop = arr[y0:y1, x0:x1].mean(axis=2)
+                if cur_crop.shape == prev_crop_gray.shape:
+                    mad = float(np.mean(np.abs(cur_crop - prev_crop_gray)))
+                    if mad < 1.2:
+                        out_arr = arr.copy()
+                        out_arr[y0:y1, x0:x1] = prev_out_patch
+                        reused = True
+            if not reused:
+                out_arr = inpaint_frame(session, arr, active)
+                if len(active) == 1:
+                    r0 = active[0]
+                    ry0 = max(0, int(round(float(r0.get("y", 0)) * height)) - 4)
+                    rx0 = max(0, int(round(float(r0.get("x", 0)) * width)) - 4)
+                    ry1 = min(height, ry0 + max(8, int(round(float(r0.get("h", 0.1)) * height)) + 8))
+                    rx1 = min(width, rx0 + max(8, int(round(float(r0.get("w", 0.1)) * width)) + 8))
+                    if ry1 > ry0 and rx1 > rx0:
+                        prev_bbox = (ry0, ry1, rx0, rx1)
+                        prev_out_patch = out_arr[ry0:ry1, rx0:rx1].copy()
+                        prev_crop_gray = arr[ry0:ry1, rx0:rx1].mean(axis=2)
             stdout_buf.write(out_arr.tobytes())
         else:
+            prev_out_patch = None
             stdout_buf.write(raw)
         frame_idx += 1
         if frame_idx % 5 == 0:
