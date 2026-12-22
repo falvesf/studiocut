@@ -10,6 +10,7 @@ bin/*.exe
 bin/realesrgan/
 bin/vocal_ai/*
 !bin/vocal_ai/separate_vocals.py
+!bin/vocal_ai/inpaint_lama.py
 /*.mp4
 /*.zip
 

@@ -1400,6 +1400,27 @@ export function executeRender({
       }
     }
 
+    // Pre-process clips with LaMa AI Inpainting if any unbaked 'inpaint' eraseRegions exist
+    if (getLamaInpaintPaths()) {
+      for (let i = 0; i < activeClips.length; i++) {
+        const c = activeClips[i];
+        const inpaintRegs = (c.eraseRegions || []).filter(r => (r.mode || 'inpaint') === 'inpaint');
+        if (inpaintRegs.length === 0) continue;
+        const srcPath = c.videoPath || inputVideo;
+        if (!srcPath || !fs.existsSync(srcPath) || /\.(jpg|jpeg|png|webp|gif)$/i.test(srcPath)) continue;
+        const tmpErased = path.join(path.dirname(outputVideo), `_lama_clip_${i}_${Date.now()}.mp4`);
+        tempSegmentFiles.push(tmpErased);
+        await eraseObjectFromVideo(srcPath, tmpErased, inpaintRegs, (p) => {
+          onProgress({ ...p, message: `IA removendo objeto (Trecho ${i + 1}): ${p.percent || 0}%` });
+        }, useNvenc);
+        activeClips[i] = {
+          ...c,
+          videoPath: tmpErased,
+          eraseRegions: (c.eraseRegions || []).filter(r => r.mode === 'blur')
+        };
+      }
+    }
+
     // Collect all unique video inputs
     const uniqueVideos = [];
     [...activeClips, ...overlayVideoClips].forEach(c => {
@@ -2759,16 +2780,143 @@ export function buildClipEraseFilterChain(regions, width, height, tmpDir, tempFi
   return { buildSteps };
 }
 
+export function getLamaInpaintPaths() {
+  const roots = [
+    process.resourcesPath || null,
+    path.resolve(__dirname, '..'),
+    process.cwd()
+  ].filter(Boolean);
+
+  for (const r of roots) {
+    const py = path.join(r, 'bin', 'vocal_ai', 'python.exe');
+    const script = path.join(r, 'bin', 'vocal_ai', 'inpaint_lama.py');
+    const model = path.join(r, 'models', 'lama_fp32.onnx');
+    if (fs.existsSync(py) && fs.existsSync(script) && fs.existsSync(model)) {
+      return { py, script, model };
+    }
+  }
+  return null;
+}
+
+let lamaWorkerProc = null;
+let lamaWorkerReady = false;
+let lamaWorkerQueue = Promise.resolve();
+
+function ensureLamaWorker(lamaPaths) {
+  if (lamaWorkerProc && !lamaWorkerProc.killed && lamaWorkerReady) {
+    return Promise.resolve(lamaWorkerProc);
+  }
+  return new Promise((resolve, reject) => {
+    if (lamaWorkerProc && !lamaWorkerProc.killed) {
+      try { lamaWorkerProc.kill(); } catch {}
+    }
+    lamaWorkerReady = false;
+    const proc = spawn(lamaPaths.py, [lamaPaths.script, 'worker', lamaPaths.model], {
+      cwd: path.dirname(lamaPaths.script)
+    });
+    lamaWorkerProc = proc;
+
+    let initBuf = '';
+    const onInitData = (d) => {
+      initBuf += d.toString();
+      if (initBuf.includes('READY')) {
+        proc.stdout.off('data', onInitData);
+        lamaWorkerReady = true;
+        resolve(proc);
+      }
+    };
+    proc.stdout.on('data', onInitData);
+    proc.on('close', () => {
+      lamaWorkerReady = false;
+      if (lamaWorkerProc === proc) lamaWorkerProc = null;
+    });
+    proc.on('error', (err) => {
+      lamaWorkerReady = false;
+      reject(err);
+    });
+  });
+}
+
+function runLamaInpaintSingleFrame(lamaPaths, width, height, regions, inRawPath, outRawPath) {
+  const job = async () => {
+    const proc = await ensureLamaWorker(lamaPaths);
+    return new Promise((resolve, reject) => {
+      let buf = '';
+      const onData = (d) => {
+        buf += d.toString();
+        const nl = buf.indexOf('\n');
+        if (nl !== -1) {
+          const line = buf.slice(0, nl).trim();
+          proc.stdout.off('data', onData);
+          if (line === 'OK') resolve();
+          else reject(new Error(line || 'Falha no worker LaMa'));
+        }
+      };
+      proc.stdout.on('data', onData);
+      proc.stdin.write(JSON.stringify({ width, height, regions, inPath: inRawPath, outPath: outRawPath }) + '\n');
+    });
+  };
+  lamaWorkerQueue = lamaWorkerQueue.then(job, job);
+  return lamaWorkerQueue;
+}
+
 export async function eraseObjectPreviewFrame(inputPath, timeSec, regions, outputImagePath) {
   const info = await probeMedia(inputPath);
-  const width = info?.width || 1920;
-  const height = info?.height || 1080;
+  const width = Math.max(16, Math.round((info?.width || 1920) / 2) * 2);
+  const height = Math.max(16, Math.round((info?.height || 1080) / 2) * 2);
   const tempFiles = [];
 
   try {
+    const inpaintRegs = (regions || []).filter(r => (r.mode || 'inpaint') === 'inpaint');
+    const lamaPaths = inpaintRegs.length > 0 ? getLamaInpaintPaths() : null;
+    const isImg = /\.(png|jpe?g|webp|bmp|gif)$/i.test(inputPath);
+
+    if (lamaPaths) {
+      const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const dir = path.dirname(outputImagePath);
+      const rawIn = path.join(dir, `_lama_in_${stamp}.rgb`);
+      const rawOut = path.join(dir, `_lama_out_${stamp}.rgb`);
+      tempFiles.push(rawIn, rawOut);
+
+      // 1. Extract exact raw RGB24 frame
+      const extArgs = ['-y'];
+      if (!isImg && Number(timeSec) > 0) {
+        extArgs.push('-ss', String(Number(timeSec).toFixed(3)));
+      }
+      extArgs.push('-i', inputPath, '-vf', `scale=${width}:${height}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', rawIn);
+      await new Promise((resolve, reject) => {
+        const p = spawn(getFFmpegPath(), extArgs);
+        let err = '';
+        p.stderr.on('data', d => { err += d.toString(); });
+        p.on('close', code => code === 0 && fs.existsSync(rawIn) ? resolve() : reject(new Error(err.slice(-300))));
+        p.on('error', reject);
+      });
+
+      // 2. Run neural LaMa Inpainting via persistent GPU/CPU worker
+      await runLamaInpaintSingleFrame(lamaPaths, width, height, inpaintRegs, rawIn, rawOut);
+
+      // 3. Encode back to JPEG (applying any blur regions if mixed)
+      const blurRegs = (regions || []).filter(r => r.mode === 'blur');
+      const encArgs = ['-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-i', rawOut];
+      if (blurRegs.length > 0) {
+        const chain = buildClipEraseFilterChain(blurRegs, width, height, dir, tempFiles, 'prevb');
+        if (chain) {
+          encArgs.push('-filter_complex', chain.buildSteps('0:v', 'vout').join(';'), '-map', '[vout]');
+        }
+      }
+      encArgs.push('-frames:v', '1', '-q:v', '2', outputImagePath);
+      await new Promise((resolve, reject) => {
+        const p = spawn(getFFmpegPath(), encArgs);
+        let err = '';
+        p.stderr.on('data', d => { err += d.toString(); });
+        p.on('close', code => code === 0 && fs.existsSync(outputImagePath) ? resolve() : reject(new Error(err.slice(-300))));
+        p.on('error', reject);
+      });
+      return outputImagePath;
+    }
+
     const chain = buildClipEraseFilterChain(regions, width, height, path.dirname(outputImagePath), tempFiles, 'prev');
     const args = ['-y'];
-    const isImg = /\.(png|jpe?g|webp|bmp|gif)$/i.test(inputPath);
     if (!isImg && Number(timeSec) > 0) {
       args.push('-ss', String(Number(timeSec).toFixed(3)));
     }
@@ -2800,13 +2948,102 @@ export async function eraseObjectPreviewFrame(inputPath, timeSec, regions, outpu
 
 export async function eraseObjectFromVideo(inputPath, outputPath, regions, onProgress = () => {}, useNvenc = true) {
   const info = await probeMedia(inputPath);
-  const width = info?.width || 1920;
-  const height = info?.height || 1080;
+  const width = Math.max(16, Math.round((info?.width || 1920) / 2) * 2);
+  const height = Math.max(16, Math.round((info?.height || 1080) / 2) * 2);
   const totalDur = Number(info?.duration) || 1;
   const hw = await detectHardwareCapabilities();
   const tempFiles = [];
 
   try {
+    const inpaintRegs = (regions || []).filter(r => (r.mode || 'inpaint') === 'inpaint');
+    const blurRegs = (regions || []).filter(r => r.mode === 'blur');
+    const lamaPaths = inpaintRegs.length > 0 ? getLamaInpaintPaths() : null;
+
+    if (lamaPaths) {
+      // Parse FPS
+      let fps = 30;
+      if (info?.fps && String(info.fps).includes('/')) {
+        const [num, den] = String(info.fps).split('/').map(Number);
+        if (num > 0 && den > 0) fps = num / den;
+      } else if (Number(info?.fps) > 0) {
+        fps = Number(info.fps);
+      }
+      const totalFrames = Math.max(1, Math.round(totalDur * fps));
+      const regJsonPath = path.join(path.dirname(outputPath), `_lama_regs_${Date.now()}.json`);
+      tempFiles.push(regJsonPath);
+      fs.writeFileSync(regJsonPath, JSON.stringify(inpaintRegs), 'utf8');
+
+      onProgress({ percent: 2, message: 'Carregando IA Neural (LaMa Inpainting)...' });
+
+      await new Promise((resolve, reject) => {
+        const ffIn = spawn(getFFmpegPath(), [
+          '-y', '-i', inputPath,
+          '-vf', `scale=${width}:${height}`,
+          '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'
+        ]);
+
+        const pyProc = spawn(lamaPaths.py, [
+          lamaPaths.script, 'stream', lamaPaths.model,
+          String(width), String(height), String(fps.toFixed(4)), regJsonPath
+        ], { cwd: path.dirname(lamaPaths.script) });
+
+        const ffOutArgs = [
+          '-y',
+          '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-r', String(fps.toFixed(4)), '-i', 'pipe:0'
+        ];
+        if (info?.hasAudio) {
+          ffOutArgs.push('-i', inputPath, '-map', '0:v:0', '-map', '1:a:0', '-c:a', 'copy');
+        } else {
+          ffOutArgs.push('-map', '0:v:0', '-an');
+        }
+        if (blurRegs.length > 0) {
+          const chain = buildClipEraseFilterChain(blurRegs, width, height, path.dirname(outputPath), tempFiles, 'bakeb');
+          if (chain) {
+            ffOutArgs.push('-filter_complex', chain.buildSteps('0:v', 'vout').join(';'), '-map', '[vout]');
+          }
+        }
+        if (useNvenc && hw.isHardwareAccelerated && hw.encoderType === 'nvenc') {
+          ffOutArgs.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '20', '-b:v', '0', '-pix_fmt', 'yuv420p');
+        } else {
+          ffOutArgs.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p');
+        }
+        ffOutArgs.push('-movflags', '+faststart', outputPath);
+
+        const ffOut = spawn(getFFmpegPath(), ffOutArgs);
+
+        ffIn.stdout.pipe(pyProc.stdin);
+        pyProc.stdout.pipe(ffOut.stdin);
+
+        let errLog = '';
+        pyProc.stderr.on('data', d => {
+          const txt = d.toString();
+          const m = txt.match(/PROGRESS\s+(\d+)/);
+          if (m) {
+            const fIdx = parseInt(m[1], 10);
+            const pct = Math.min(99, Math.max(3, Math.round((fIdx / totalFrames) * 100)));
+            onProgress({ percent: pct, message: `IA removendo objeto (${pct}% - frame ${fIdx}/${totalFrames})...` });
+          } else {
+            errLog += txt;
+          }
+        });
+        ffOut.stderr.on('data', d => { errLog += d.toString(); });
+
+        ffOut.on('close', code => {
+          if (code === 0 && fs.existsSync(outputPath)) {
+            onProgress({ percent: 100, message: 'Remoção com IA concluída!' });
+            resolve();
+          } else {
+            reject(new Error(errLog.slice(-400) || `Falha na codificação pós-IA (${code})`));
+          }
+        });
+        ffOut.on('error', reject);
+        pyProc.on('error', reject);
+        ffIn.on('error', reject);
+      });
+
+      return { outputPath, duration: totalDur, width, height };
+    }
+
     const chain = buildClipEraseFilterChain(regions, width, height, path.dirname(outputPath), tempFiles, 'bake');
     const args = ['-y', '-i', inputPath];
 
