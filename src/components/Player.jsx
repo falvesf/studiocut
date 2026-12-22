@@ -553,6 +553,52 @@ export default function Player({
       return currentTime >= s && currentTime < (s + dur);
     };
 
+    // Live full-player preview for Magic Eraser (inpaint via debounced FFmpeg frame + instant CSS blur)
+    const [liveErasePreviewUrl, setLiveErasePreviewUrl] = useState(null);
+    const activeEraseSourceTime = activeClip
+      ? (activeClip.start || 0) + Math.max(0, (currentTime - (activeClip.timelineStart || 0)) * (activeClip.speed || 1.0))
+      : 0;
+    const activeEraseRegionsNow = (activeClip?.eraseRegions || []).filter((r) => {
+      if (r.startTime === null || r.startTime === undefined || r.endTime === null || r.endTime === undefined) return true;
+      return activeEraseSourceTime >= Number(r.startTime) && activeEraseSourceTime <= Number(r.endTime);
+    });
+    const activeInpaintRegions = activeEraseRegionsNow.filter(r => (r.mode || 'inpaint') === 'inpaint');
+    const inpaintSig = JSON.stringify({
+      p: activeClip?.videoPath || '',
+      t: Number(activeEraseSourceTime.toFixed(2)),
+      r: activeInpaintRegions
+    });
+
+    useEffect(() => {
+      if (isPlaying || activeInpaintRegions.length === 0 || !activeClip?.videoPath) {
+        setLiveErasePreviewUrl(null);
+        return;
+      }
+      let cancelled = false;
+      const timer = setTimeout(async () => {
+        try {
+          const res = await fetch('/api/erase-preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              videoPath: activeClip.videoPath,
+              timeSec: activeEraseSourceTime,
+              regions: activeInpaintRegions
+            })
+          });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (!cancelled && data?.previewUrl) {
+            setLiveErasePreviewUrl(`${data.previewUrl}?t=${Date.now()}`);
+          }
+        } catch {}
+      }, 220);
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    }, [inpaintSig, isPlaying]);
+
     const visibleTrackIds = new Set(visibleTracks.map(t => t.id));
     const activeBgClip = clips.find(c =>
       c.layerRole === 'background' &&
@@ -1727,8 +1773,67 @@ export default function Player({
                   onPointerDown={(e) => handleStageClipPointerDown(e, activeClip)}
                 />
 
-                {/* Magic Eraser Interactive Regions Overlay */}
-                {activeTab === 'eraser' && activeClip && isCurrentTrackVisible && Array.isArray(activeClip.eraseRegions) && activeClip.eraseRegions.length > 0 && (() => {
+                {/* Live Magic Eraser Effect Layer (Real-time CSS blur + full-player inpaint preview) */}
+                {activeClip && isCurrentTrackVisible && activeEraseRegionsNow.length > 0 && (() => {
+                  const keyUrl = activeClip?.videoUrl || videoUrl;
+                  const baseMediaAspect = keyUrl ? mediaAspectMap[keyUrl] || null : null;
+                  return (
+                    <div
+                      style={{
+                        transform: `translate(${transX}%, ${transY}%) scale(${scaleRatio * activeScaleX}, ${scaleRatio * activeScaleY})`,
+                        zIndex: 8
+                      }}
+                      className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                    >
+                      <div
+                        style={{
+                          ...(baseMediaAspect
+                            ? {
+                                aspectRatio: `${baseMediaAspect}`,
+                                width: baseMediaAspect < stageAspectRatio ? 'auto' : '100%',
+                                height: baseMediaAspect < stageAspectRatio ? '100%' : 'auto',
+                                maxWidth: '100%',
+                                maxHeight: '100%'
+                              }
+                            : { width: '100%', height: '100%' })
+                        }}
+                        className="relative overflow-hidden pointer-events-none"
+                      >
+                        {!isPlaying && liveErasePreviewUrl && activeInpaintRegions.length > 0 && (
+                          <img
+                            src={liveErasePreviewUrl}
+                            alt=""
+                            className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+                          />
+                        )}
+                        {activeEraseRegionsNow.map((r) => {
+                          const isBlur = r.mode === 'blur';
+                          if (!isBlur && !isPlaying && liveErasePreviewUrl) return null;
+                          const blurPx = isBlur ? Math.max(3, Math.round((r.strength || 18) * 0.7)) : 10;
+                          const br = r.shape === 'ellipse' ? '9999px' : r.shape === 'roundrect' ? '14px' : '2px';
+                          return (
+                            <div
+                              key={`fx_${r.id}`}
+                              style={{
+                                left: `${(r.x || 0) * 100}%`,
+                                top: `${(r.y || 0) * 100}%`,
+                                width: `${(r.w || 0.2) * 100}%`,
+                                height: `${(r.h || 0.2) * 100}%`,
+                                borderRadius: br,
+                                backdropFilter: `blur(${blurPx}px)`,
+                                WebkitBackdropFilter: `blur(${blurPx}px)`
+                              }}
+                              className="absolute pointer-events-none"
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Magic Eraser Interactive Regions Overlay (Selection Handles Only) */}
+                {activeTab === 'eraser' && !isPlaying && activeClip && isCurrentTrackVisible && Array.isArray(activeClip.eraseRegions) && activeClip.eraseRegions.length > 0 && (() => {
                   const keyUrl = activeClip?.videoUrl || videoUrl;
                   const baseMediaAspect = keyUrl ? mediaAspectMap[keyUrl] || null : null;
                   return (
@@ -1766,9 +1871,9 @@ export default function Player({
                                 width: `${(r.w || 0.2) * 100}%`,
                                 height: `${(r.h || 0.2) * 100}%`,
                                 borderRadius: br,
-                                backgroundColor: r.mode === 'blur' ? 'rgba(99, 102, 241, 0.22)' : 'rgba(244, 63, 94, 0.22)',
+                                backgroundColor: 'transparent',
                                 border: isSel ? '2px dashed #fb7185' : '1.5px dashed rgba(251, 113, 133, 0.75)',
-                                boxShadow: isSel ? '0 0 12px rgba(244, 63, 94, 0.45)' : 'none'
+                                boxShadow: isSel ? '0 0 12px rgba(244, 63, 94, 0.35)' : 'none'
                               }}
                               className="absolute pointer-events-auto cursor-move select-none"
                             >

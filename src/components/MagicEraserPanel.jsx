@@ -5,12 +5,9 @@ import {
   Circle,
   RectangleHorizontal,
   Trash2,
-  Eye,
   Sparkles,
   RotateCcw,
-  Clock,
-  CheckCircle2,
-  X
+  Clock
 } from 'lucide-react';
 import { useDialog } from './DialogProvider.jsx';
 
@@ -23,8 +20,6 @@ export default function MagicEraserPanel({
   currentTime = 0
 }) {
   const { showAlert } = useDialog();
-  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState(null);
   const [isBaking, setIsBaking] = useState(false);
   const [bakeProgress, setBakeProgress] = useState(null);
 
@@ -51,7 +46,6 @@ export default function MagicEraserPanel({
   const sourceTime = (selectedClip.start || 0) + clipLocalTime;
 
   const updateRegions = (nextRegions) => {
-    setPreviewUrl(null);
     onUpdateClip(selectedClip.id, { eraseRegions: nextRegions });
   };
 
@@ -84,29 +78,6 @@ export default function MagicEraserPanel({
     updateRegions(next);
     if (selectedRegionId === id) {
       setSelectedRegionId(next[0]?.id || null);
-    }
-  };
-
-  const handlePreviewFrame = async () => {
-    if (regions.length === 0) return;
-    setIsPreviewLoading(true);
-    try {
-      const res = await fetch('/api/erase-preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          videoPath: selectedClip.videoPath,
-          timeSec: sourceTime,
-          regions
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Erro ao gerar prévia.');
-      setPreviewUrl(`${data.previewUrl}?t=${Date.now()}`);
-    } catch (err) {
-      await showAlert(err.message || 'Falha ao gerar prévia.', 'Erro');
-    } finally {
-      setIsPreviewLoading(false);
     }
   };
 
@@ -151,7 +122,6 @@ export default function MagicEraserPanel({
               eraseRegions: []
             });
             setSelectedRegionId(null);
-            setPreviewUrl(null);
           }
         }
       }
@@ -171,7 +141,6 @@ export default function MagicEraserPanel({
       originalVideoUrl: null,
       originalVideoPath: null
     });
-    setPreviewUrl(null);
   };
 
   const shapeLabel = (s) => {
@@ -427,36 +396,9 @@ export default function MagicEraserPanel({
         </div>
       )}
 
-      {/* Preview & Apply buttons */}
+      {/* Apply button */}
       {regions.length > 0 && (
         <div className="space-y-2">
-          <button
-            type="button"
-            disabled={isPreviewLoading || isBaking}
-            onClick={handlePreviewFrame}
-            className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            <Eye className="w-4 h-4 text-cyan-400" />
-            <span>{isPreviewLoading ? 'Gerando Prévia...' : 'Visualizar Resultado (Frame Atual)'}</span>
-          </button>
-
-          {previewUrl && (
-            <div className="relative rounded-xl overflow-hidden border border-cyan-500/50 bg-black">
-              <button
-                type="button"
-                onClick={() => setPreviewUrl(null)}
-                className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/70 text-slate-200 hover:text-white cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-              <img src={previewUrl} alt="Prévia sem objeto" className="w-full max-h-48 object-contain" />
-              <div className="px-2.5 py-1 bg-cyan-950/70 text-[10px] text-cyan-200 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3 h-3 text-cyan-400" />
-                <span>Prévia do frame com a remoção aplicada</span>
-              </div>
-            </div>
-          )}
-
           {bakeProgress && (
             <div className="p-2.5 rounded-xl bg-slate-900 border border-rose-500/40 space-y-1.5">
               <div className="flex justify-between text-[10px] font-bold text-rose-300">
