@@ -15,7 +15,9 @@ import {
   Loader2,
   Shapes,
   Wand2,
-  Eraser
+  Eraser,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { uploadMediaWithProgress } from './utils/uploadHelper.js';
 
@@ -37,6 +39,106 @@ import OverlayPanel from './components/OverlayPanel.jsx';
 import ExportModal from './components/ExportModal.jsx';
 import ProjectModal from './components/ProjectModal.jsx';
 import { useDialog } from './components/DialogProvider.jsx';
+
+function ScrollableSubTabBar({ items, activeTab, onSelect }) {
+  const scrollerRef = useRef(null);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+
+  const updateArrows = () => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setCanLeft(el.scrollLeft > 2);
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  };
+
+  useEffect(() => {
+    updateArrows();
+    const el = scrollerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(updateArrows);
+    ro.observe(el);
+    window.addEventListener('resize', updateArrows);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateArrows);
+    };
+  }, [items.length]);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const activeBtn = el.querySelector('[data-active="true"]');
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    }
+    const t = setTimeout(updateArrows, 220);
+    return () => clearTimeout(t);
+  }, [activeTab]);
+
+  const scrollByDir = (dir) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * 160, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="flex items-center gap-1 px-2 py-2 border-b border-slate-800/80 bg-[#0c0f19] shrink-0">
+      {canLeft && (
+        <button
+          type="button"
+          onClick={() => scrollByDir(-1)}
+          className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white shrink-0 cursor-pointer"
+          title="Ver abas anteriores"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+        </button>
+      )}
+      <div
+        ref={scrollerRef}
+        onScroll={updateArrows}
+        onWheel={(e) => {
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && scrollerRef.current) {
+            scrollerRef.current.scrollLeft += e.deltaY;
+          }
+        }}
+        className="flex-1 flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth"
+        style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+      >
+        {items.map(sub => {
+          const SubIcon = sub.icon;
+          const active = activeTab === sub.id;
+          return (
+            <button
+              key={sub.id}
+              type="button"
+              data-active={active ? 'true' : 'false'}
+              onClick={() => onSelect(sub.id)}
+              className={`shrink-0 whitespace-nowrap py-1.5 px-2.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer border ${
+                active
+                  ? 'bg-indigo-600/25 border-indigo-500/60 text-indigo-300 shadow-sm'
+                  : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <SubIcon className="w-3 h-3 shrink-0" />
+              <span>{sub.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      {canRight && (
+        <button
+          type="button"
+          onClick={() => scrollByDir(1)}
+          className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white shrink-0 cursor-pointer"
+          title="Ver próximas abas"
+        >
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 export default function App() {
   const { showAlert } = useDialog();
@@ -74,6 +176,10 @@ export default function App() {
   };
   const initialUiPrefs = loadInitialUiPrefs();
   const [timelineHeight, setTimelineHeight] = useState(() => Number(initialUiPrefs.timelineHeight) || 288);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = Number(initialUiPrefs.sidebarWidth);
+    return Number.isFinite(saved) && saved >= 320 ? Math.min(720, saved) : 440;
+  });
   const [zoomLevel, setZoomLevel] = useState(() => Number(initialUiPrefs.zoomLevel) || 1.0);
 
   // Aspect Ratio & Layout
@@ -179,9 +285,9 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('studiocut_ui_prefs_v1', JSON.stringify({ timelineHeight, zoomLevel, activeTab }));
+      localStorage.setItem('studiocut_ui_prefs_v1', JSON.stringify({ timelineHeight, sidebarWidth, zoomLevel, activeTab }));
     } catch {}
-  }, [timelineHeight, zoomLevel, activeTab]);
+  }, [timelineHeight, sidebarWidth, zoomLevel, activeTab]);
 
   // Project Save / Auto-Save Recovery State
   const [projectId, setProjectId] = useState(null);
@@ -1891,8 +1997,35 @@ export default function App() {
           setSelectedEraseRegionId={setSelectedEraseRegionId}
         />
 
+        {/* Resizable Horizontal Divider for Right Sidebar */}
+        <div
+          onPointerDown={(e) => {
+            e.preventDefault();
+            const startX = e.clientX;
+            const origW = sidebarWidth;
+            const onMove = (ev) => {
+              const delta = startX - ev.clientX;
+              const maxW = Math.min(720, Math.max(360, window.innerWidth - 360));
+              setSidebarWidth(Math.max(320, Math.min(maxW, origW + delta)));
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+          }}
+          className="w-1.5 cursor-col-resize bg-slate-900 hover:bg-indigo-500/70 border-l border-slate-800 transition-colors shrink-0 flex items-center justify-center group"
+          title="Arraste para ajustar a largura do painel"
+        >
+          <div className="w-0.5 h-8 rounded-full bg-slate-700 group-hover:bg-indigo-300 transition-colors" />
+        </div>
+
         {/* Right Sidebar: Tools & Tabs */}
-        <div className="w-84 md:w-96 lg:w-[420px] border-l border-slate-800 bg-[#121522] flex flex-col z-10 shrink-0">
+        <div
+          style={{ width: `${sidebarWidth}px` }}
+          className="bg-[#121522] flex flex-col z-10 shrink-0 min-w-[320px] max-w-[720px]"
+        >
           {/* Navigation Tabs (CapCut-style 5 main categories) */}
           <div className="flex border-b border-slate-800 bg-[#0f121d]">
             {tabs.map((tab) => {
@@ -1920,63 +2053,31 @@ export default function App() {
 
           {/* Sub-Tabs for Vídeo / Foto */}
           {VIDEO_SUB_TABS.includes(activeTab) && (
-            <div className="flex items-center gap-1 px-3 py-2 border-b border-slate-800/80 bg-[#0c0f19] shrink-0">
-              {[
+            <ScrollableSubTabBar
+              items={[
                 { id: 'transform', label: 'Escala & Borda', icon: ZoomIn },
                 { id: 'animations', label: 'Animações', icon: Wand2 },
                 { id: 'trim', label: 'Corte', icon: Scissors },
                 { id: 'speed', label: 'Velocidade', icon: Gauge },
                 { id: 'enhance', label: 'Melhorar / IA', icon: Sparkles },
                 { id: 'eraser', label: 'Apagar Objeto', icon: Eraser }
-              ].map(sub => {
-                const SubIcon = sub.icon;
-                const active = activeTab === sub.id;
-                return (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => setActiveTab(sub.id)}
-                    className={`flex-1 py-1.5 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer border ${
-                      active
-                        ? 'bg-indigo-600/25 border-indigo-500/60 text-indigo-300 shadow-sm'
-                        : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                    }`}
-                  >
-                    <SubIcon className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{sub.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+              ]}
+              activeTab={activeTab}
+              onSelect={setActiveTab}
+            />
           )}
 
           {/* Sub-Tabs for Camadas & FX */}
           {FX_SUB_TABS.includes(activeTab) && (
-            <div className="flex items-center gap-1 px-3 py-2 border-b border-slate-800/80 bg-[#0c0f19] shrink-0">
-              {[
+            <ScrollableSubTabBar
+              items={[
                 { id: 'transitions', label: 'Transições', icon: Layers },
                 { id: 'elements', label: 'Objetos', icon: Shapes },
                 { id: 'overlay', label: 'Logo / Marca', icon: ImageIcon }
-              ].map(sub => {
-                const SubIcon = sub.icon;
-                const active = activeTab === sub.id;
-                return (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => setActiveTab(sub.id)}
-                    className={`flex-1 py-1.5 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition cursor-pointer border ${
-                      active
-                        ? 'bg-indigo-600/25 border-indigo-500/60 text-indigo-300 shadow-sm'
-                        : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                    }`}
-                  >
-                    <SubIcon className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{sub.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+              ]}
+              activeTab={activeTab}
+              onSelect={setActiveTab}
+            />
           )}
 
           {/* Tab Content Panels */}
