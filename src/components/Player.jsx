@@ -556,6 +556,7 @@ export default function Player({
     // Live full-player preview for Magic Eraser (inpaint via debounced LaMa AI + instant CSS blur)
     const [liveErasePreviewUrl, setLiveErasePreviewUrl] = useState(null);
     const [isErasePreviewLoading, setIsErasePreviewLoading] = useState(false);
+    const erasePreviewCacheRef = useRef(new Map());
     const activeEraseSourceTime = activeClip
       ? (activeClip.start || 0) + Math.max(0, (currentTime - (activeClip.timelineStart || 0)) * (activeClip.speed || 1.0))
       : 0;
@@ -573,6 +574,12 @@ export default function Player({
     useEffect(() => {
       if (isPlaying || activeInpaintRegions.length === 0 || !activeClip?.videoPath) {
         setLiveErasePreviewUrl(null);
+        setIsErasePreviewLoading(false);
+        return;
+      }
+      const cached = erasePreviewCacheRef.current.get(inpaintSig);
+      if (cached) {
+        setLiveErasePreviewUrl(cached);
         setIsErasePreviewLoading(false);
         return;
       }
@@ -595,7 +602,13 @@ export default function Player({
           if (!res.ok) return;
           const data = await res.json();
           if (!cancelled && data?.previewUrl) {
-            setLiveErasePreviewUrl(`${data.previewUrl}?t=${Date.now()}`);
+            const url = `${data.previewUrl}?t=${Date.now()}`;
+            if (erasePreviewCacheRef.current.size > 40) {
+              const firstKey = erasePreviewCacheRef.current.keys().next().value;
+              erasePreviewCacheRef.current.delete(firstKey);
+            }
+            erasePreviewCacheRef.current.set(inpaintSig, url);
+            setLiveErasePreviewUrl(url);
           }
         } catch {
         } finally {
@@ -1810,6 +1823,11 @@ export default function Player({
                         }}
                         className="relative overflow-hidden pointer-events-none"
                       >
+                        {isPlaying && activeInpaintRegions.length > 0 && (
+                          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-slate-950/85 border border-rose-500/40 text-[10px] text-rose-200 font-medium whitespace-nowrap shadow-lg">
+                            Prévia pausada • Clique em &quot;Aplicar no Clipe Agora&quot; para ver no Play
+                          </div>
+                        )}
                         {!isPlaying && liveErasePreviewUrl && activeInpaintRegions.length > 0 && (
                           <img
                             src={liveErasePreviewUrl}
