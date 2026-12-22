@@ -155,7 +155,10 @@ export default function Timeline({
   setAudioClips = () => {},
   selectedAudioClipId = null,
   setSelectedAudioClipId = () => {},
+  activeTab = '',
   setActiveTab = () => {},
+  selectedEraseRegionId = null,
+  onDeleteEraseRegion = () => {},
   onImportToTrack = null,
   onImportToAudioTrack = null,
   undo = () => {},
@@ -2051,7 +2054,10 @@ export default function Timeline({
         e.preventDefault();
         handleTrimRight();
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedSubtitleId || selectedAudioClipId || selectedClipId) {
+        if (activeTab === 'eraser' && selectedEraseRegionId) {
+          e.preventDefault();
+          onDeleteEraseRegion(selectedEraseRegionId);
+        } else if (selectedSubtitleId || selectedAudioClipId || selectedClipId) {
           e.preventDefault();
           handleDeleteActiveSelection(true);
         }
@@ -2059,7 +2065,7 @@ export default function Timeline({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentTime, clips, selectedClipId, selectedAudioClipId, selectedSubtitleId, audioClips, subtitles, clipsWithTimeline]);
+  }, [currentTime, clips, selectedClipId, selectedAudioClipId, selectedSubtitleId, audioClips, subtitles, clipsWithTimeline, activeTab, selectedEraseRegionId]);
 
   // Auto-scroll timeline to follow needle during playback when zoomed in
   useEffect(() => {

@@ -1799,6 +1799,8 @@ export default function App() {
       setSelectedClipIds(clipId ? [clipId] : []);
     }
     if (!clipId) return;
+    setSelectedSubtitleId(null);
+    setSelectedAudioClipId(null);
     const target = clips.find(c => c.id === clipId);
     if (!target) return;
     if (target.layerRole === 'logo') {
@@ -1812,12 +1814,20 @@ export default function App() {
 
   const handleSelectAudioClip = (audioId) => {
     setSelectedAudioClipId(audioId);
-    if (audioId) setActiveTab('audio');
+    if (audioId) {
+      setSelectedSubtitleId(null);
+      setSelectedEraseRegionId(null);
+      setActiveTab('audio');
+    }
   };
 
   const handleSelectSubtitle = (subId) => {
     setSelectedSubtitleId(subId);
-    if (subId) setActiveTab('subtitles');
+    if (subId) {
+      setSelectedAudioClipId(null);
+      setSelectedEraseRegionId(null);
+      setActiveTab('subtitles');
+    }
   };
 
   const handleInsertElement = ({ url, path, name, scale = 35, shapeConfig = null }) => {
@@ -2324,7 +2334,18 @@ export default function App() {
         setAudioClips={setAudioClips}
         selectedAudioClipId={selectedAudioClipId}
         setSelectedAudioClipId={handleSelectAudioClip}
+        activeTab={activeTab}
         setActiveTab={setActiveTab}
+        selectedEraseRegionId={selectedEraseRegionId}
+        onDeleteEraseRegion={(regionId) => {
+          if (!selectedClipId || !regionId) return;
+          setClips(prev => prev.map(c => {
+            if (c.id !== selectedClipId) return c;
+            const nextRegions = (c.eraseRegions || []).filter(r => r.id !== regionId);
+            setSelectedEraseRegionId(nextRegions[0]?.id || null);
+            return { ...c, eraseRegions: nextRegions };
+          }));
+        }}
         onImportToTrack={handleImportForTrack}
         onImportToAudioTrack={handleImportForAudioTrack}
         undo={undo}
