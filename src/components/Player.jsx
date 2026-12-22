@@ -476,85 +476,140 @@ function OverlayVideoLayer({
 function LiveDelogoCanvas({ videoRef, region, isPlaying, currentTime }) {
   const canvasRef = useRef(null);
   const offscreenRef = useRef(null);
+  const prevOutRef = useRef(null);
+  const regionRef = useRef(region);
+  regionRef.current = region;
+
+  const drawFrame = () => {
+    const video = videoRef?.current;
+    const canvas = canvasRef.current;
+    const r = regionRef.current;
+    if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const rx = Math.max(0.01, Math.min(0.98, Number(r.x) || 0));
+    const ry = Math.max(0.01, Math.min(0.98, Number(r.y) || 0));
+    const rw = Math.max(0.02, Math.min(0.99 - rx, Number(r.w) || 0.2));
+    const rh = Math.max(0.02, Math.min(0.99 - ry, Number(r.h) || 0.2));
+
+    const pad = 4;
+    const sx = Math.max(0, Math.floor(rx * vw) - pad);
+    const sy = Math.max(0, Math.floor(ry * vh) - pad);
+    const sw = Math.min(vw - sx, Math.ceil(rw * vw) + pad * 2);
+    const sh = Math.min(vh - sy, Math.ceil(rh * vh) + pad * 2);
+    if (sw < 8 || sh < 8) return;
+
+    const cw = Math.min(72, sw);
+    const ch = Math.min(72, sh);
+    if (canvas.width !== cw) {
+      canvas.width = cw;
+      prevOutRef.current = null;
+    }
+    if (canvas.height !== ch) {
+      canvas.height = ch;
+      prevOutRef.current = null;
+    }
+
+    if (!offscreenRef.current) offscreenRef.current = document.createElement('canvas');
+    const off = offscreenRef.current;
+    if (off.width !== cw) off.width = cw;
+    if (off.height !== ch) off.height = ch;
+
+    const octx = off.getContext('2d', { willReadFrequently: true });
+    octx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch);
+    const d = octx.getImageData(0, 0, cw, ch).data;
+    const out = octx.createImageData(cw, ch);
+    const od = out.data;
+
+    // Average a 3px border band on each edge so single moving pixels don't cause flickering streaks
+    const band = 3;
+    const topEdge = new Float32Array(cw * 3);
+    const botEdge = new Float32Array(cw * 3);
+    const leftEdge = new Float32Array(ch * 3);
+    const rightEdge = new Float32Array(ch * 3);
+
+    for (let x = 0; x < cw; x++) {
+      let rt = 0, gt = 0, bt = 0, rb = 0, gb = 0, bb = 0;
+      for (let b = 0; b < band; b++) {
+        const it = (b * cw + x) * 4;
+        const ib = ((ch - 1 - b) * cw + x) * 4;
+        rt += d[it]; gt += d[it + 1]; bt += d[it + 2];
+        rb += d[ib]; gb += d[ib + 1]; bb += d[ib + 2];
+      }
+      topEdge[x * 3] = rt / band; topEdge[x * 3 + 1] = gt / band; topEdge[x * 3 + 2] = bt / band;
+      botEdge[x * 3] = rb / band; botEdge[x * 3 + 1] = gb / band; botEdge[x * 3 + 2] = bb / band;
+    }
+    for (let y = 0; y < ch; y++) {
+      let rl = 0, gl = 0, bl = 0, rr = 0, gr = 0, brr = 0;
+      for (let b = 0; b < band; b++) {
+        const il = (y * cw + b) * 4;
+        const ir = (y * cw + (cw - 1 - b)) * 4;
+        rl += d[il]; gl += d[il + 1]; bl += d[il + 2];
+        rr += d[ir]; gr += d[ir + 1]; brr += d[ir + 2];
+      }
+      leftEdge[y * 3] = rl / band; leftEdge[y * 3 + 1] = gl / band; leftEdge[y * 3 + 2] = bl / band;
+      rightEdge[y * 3] = rr / band; rightEdge[y * 3 + 1] = gr / band; rightEdge[y * 3 + 2] = brr / band;
+    }
+
+    const prev = prevOutRef.current;
+    const useTemporal = prev && prev.length === od.length;
+
+    for (let y = 0; y < ch; y++) {
+      const dyTop = y + 1;
+      const dyBot = ch - y;
+      const wTop = 1 / (dyTop * dyTop);
+      const wBot = 1 / (dyBot * dyBot);
+      const lIdx = y * 3;
+      for (let x = 0; x < cw; x++) {
+        const dxLeft = x + 1;
+        const dxRight = cw - x;
+        const wLeft = 1 / (dxLeft * dxLeft);
+        const wRight = 1 / (dxRight * dxRight);
+        const wSum = wTop + wBot + wLeft + wRight;
+        const tIdx = x * 3;
+        const idx = (y * cw + x) * 4;
+
+        const rVal = (topEdge[tIdx] * wTop + botEdge[tIdx] * wBot + leftEdge[lIdx] * wLeft + rightEdge[lIdx] * wRight) / wSum;
+        const gVal = (topEdge[tIdx + 1] * wTop + botEdge[tIdx + 1] * wBot + leftEdge[lIdx + 1] * wLeft + rightEdge[lIdx + 1] * wRight) / wSum;
+        const bVal = (topEdge[tIdx + 2] * wTop + botEdge[tIdx + 2] * wBot + leftEdge[lIdx + 2] * wLeft + rightEdge[lIdx + 2] * wRight) / wSum;
+
+        if (useTemporal) {
+          od[idx] = prev[idx] * 0.6 + rVal * 0.4;
+          od[idx + 1] = prev[idx + 1] * 0.6 + gVal * 0.4;
+          od[idx + 2] = prev[idx + 2] * 0.6 + bVal * 0.4;
+        } else {
+          od[idx] = rVal;
+          od[idx + 1] = gVal;
+          od[idx + 2] = bVal;
+        }
+        od[idx + 3] = 255;
+      }
+    }
+    prevOutRef.current = new Uint8ClampedArray(od);
+    canvas.getContext('2d').putImageData(out, 0, 0);
+  };
 
   useEffect(() => {
-    let rafId = null;
-    const drawFrame = () => {
-      const video = videoRef?.current;
-      const canvas = canvasRef.current;
-      if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
-
-      const vw = video.videoWidth;
-      const vh = video.videoHeight;
-      const rx = Math.max(0.01, Math.min(0.98, Number(region.x) || 0));
-      const ry = Math.max(0.01, Math.min(0.98, Number(region.y) || 0));
-      const rw = Math.max(0.02, Math.min(0.99 - rx, Number(region.w) || 0.2));
-      const rh = Math.max(0.02, Math.min(0.99 - ry, Number(region.h) || 0.2));
-
-      const pad = 3;
-      const sx = Math.max(0, Math.floor(rx * vw) - pad);
-      const sy = Math.max(0, Math.floor(ry * vh) - pad);
-      const sw = Math.min(vw - sx, Math.ceil(rw * vw) + pad * 2);
-      const sh = Math.min(vh - sy, Math.ceil(rh * vh) + pad * 2);
-      if (sw < 6 || sh < 6) return;
-
-      const cw = Math.min(96, sw);
-      const ch = Math.min(96, sh);
-      if (canvas.width !== cw) canvas.width = cw;
-      if (canvas.height !== ch) canvas.height = ch;
-
-      if (!offscreenRef.current) offscreenRef.current = document.createElement('canvas');
-      const off = offscreenRef.current;
-      if (off.width !== cw) off.width = cw;
-      if (off.height !== ch) off.height = ch;
-
-      const octx = off.getContext('2d', { willReadFrequently: true });
-      octx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch);
-      const src = octx.getImageData(0, 0, cw, ch);
-      const d = src.data;
-      const out = octx.createImageData(cw, ch);
-      const od = out.data;
-
-      // 4-border distance-weighted interpolation (matching FFmpeg delogo)
-      for (let y = 0; y < ch; y++) {
-        const dyTop = y + 1;
-        const dyBot = ch - y;
-        const wTop = 1 / (dyTop * dyTop);
-        const wBot = 1 / (dyBot * dyBot);
-        for (let x = 0; x < cw; x++) {
-          const dxLeft = x + 1;
-          const dxRight = cw - x;
-          const wLeft = 1 / (dxLeft * dxLeft);
-          const wRight = 1 / (dxRight * dxRight);
-          const wSum = wTop + wBot + wLeft + wRight;
-
-          const iTop = x * 4;
-          const iBot = ((ch - 1) * cw + x) * 4;
-          const iLeft = (y * cw) * 4;
-          const iRight = (y * cw + (cw - 1)) * 4;
-          const idx = (y * cw + x) * 4;
-
-          od[idx] = (d[iTop] * wTop + d[iBot] * wBot + d[iLeft] * wLeft + d[iRight] * wRight) / wSum;
-          od[idx + 1] = (d[iTop + 1] * wTop + d[iBot + 1] * wBot + d[iLeft + 1] * wLeft + d[iRight + 1] * wRight) / wSum;
-          od[idx + 2] = (d[iTop + 2] * wTop + d[iBot + 2] * wBot + d[iLeft + 2] * wLeft + d[iRight + 2] * wRight) / wSum;
-          od[idx + 3] = 255;
-        }
-      }
-      canvas.getContext('2d').putImageData(out, 0, 0);
-    };
-
-    drawFrame();
-    if (isPlaying) {
-      const tick = () => {
-        drawFrame();
-        rafId = requestAnimationFrame(tick);
-      };
-      rafId = requestAnimationFrame(tick);
+    if (!isPlaying) {
+      prevOutRef.current = null;
+      drawFrame();
+      return;
     }
+    let rafId = null;
+    const tick = () => {
+      drawFrame();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [isPlaying, currentTime, region.x, region.y, region.w, region.h, region.shape]);
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (!isPlaying) drawFrame();
+  }, [currentTime, region.x, region.y, region.w, region.h, region.shape]);
 
   const br = region.shape === 'ellipse' ? '9999px' : region.shape === 'roundrect' ? '14px' : '2px';
   return (
