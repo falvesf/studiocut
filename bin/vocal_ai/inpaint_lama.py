@@ -88,8 +88,12 @@ def dilate_and_feather(mask_2d, dilate_px=3, feather_px=3):
 def create_session(model_path):
     opts = ort.SessionOptions()
     opts.log_severity_level = 3
-    cpu_cnt = os.cpu_count() or 4
-    opts.intra_op_num_threads = max(1, min(12, cpu_cnt))
+    env_threads = os.environ.get("STUDIOCUT_ONNX_THREADS", "").strip()
+    if env_threads.isdigit() and int(env_threads) > 0:
+        opts.intra_op_num_threads = int(env_threads)
+    else:
+        cpu_cnt = os.cpu_count() or 4
+        opts.intra_op_num_threads = max(1, min(12, cpu_cnt))
     return ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
 
 

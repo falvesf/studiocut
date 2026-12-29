@@ -26,7 +26,8 @@ import {
   getFFmpegPath,
   eraseObjectPreviewFrame,
   eraseObjectFromVideo,
-  warmupLamaWorker
+  warmupLamaWorker,
+  loadOrCalibrateHardwareProfile
 } from './ffmpegHelper.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -179,6 +180,13 @@ app.get('/api/status', async (req, res) => {
       encoderType: hw.encoderType,
       encoderLabel: hw.encoderLabel,
       isHardwareAccelerated: hw.isHardwareAccelerated,
+      cpuModel: hw.cpuModel || null,
+      cpuCores: hw.cpuCores || null,
+      cpuThreads: hw.cpuThreads || null,
+      ramGB: hw.ramGB || null,
+      ramSpeedMHz: hw.ramSpeedMHz || null,
+      optimalOnnxThreads: hw.optimalOnnxThreads || null,
+      calibratedAt: hw.calibratedAt || null,
       ffmpegAvailable: true
     });
   } catch (err) {
@@ -2077,6 +2085,7 @@ export function startServer(listenPort = process.env.PORT ? Number(process.env.P
       const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort;
       activePort = actualPort;
       console.log(`Servidor StudioCut rodando em http://localhost:${actualPort}`);
+      loadOrCalibrateHardwareProfile(DEFAULT_DATA_DIR).catch(() => {});
       setTimeout(() => { warmupLamaWorker().catch(() => {}); }, 2500);
       resolve({ server: srv, port: actualPort });
     });

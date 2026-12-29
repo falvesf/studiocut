@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 
@@ -48,24 +49,98 @@ export function getFFprobePath() {
 }
 
 let cachedHwInfo = null;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
-// Dynamic Hardware & GPU Detection (NVIDIA NVENC, Intel QSV, AMD AMF, CPU Fallback)
-export async function detectHardwareCapabilities() {
-  if (cachedHwInfo) return cachedHwInfo;
+async function probeSystemHardwareQuick() {
+  const cpus = os.cpus() || [];
+  const cpuModel = (cpus[0]?.model || 'CPU Desconhecida').trim();
+  const cpuThreads = Math.max(1, cpus.length);
+  const ramBytes = os.totalmem();
+  const ramGB = Math.round((ramBytes / (1024 ** 3)) * 10) / 10;
+
+  let cpuCores = Math.max(1, Math.floor(cpuThreads / 2));
+  let ramSpeedMHz = 0;
+  let gpuDetails = [];
+
+  if (process.platform === 'win32') {
+    try {
+      const { execSync } = await import('child_process');
+      const psCmd = `
+        $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1 NumberOfCores, NumberOfLogicalProcessors, Name;
+        $ram = Get-CimInstance Win32_PhysicalMemory | Select-Object -ExpandProperty Speed;
+        $gpus = Get-CimInstance Win32_VideoController | Select-Object Name, AdapterRAM;
+        @{ cpu = $cpu; ramSpeeds = @($ram); gpus = @($gpus) } | ConvertTo-Json -Compress
+      `;
+      const out = execSync(`powershell.exe -NoProfile -Command "${psCmd.replace(/\r?\n/g, ' ').replace(/"/g, '\\"')}"`, {
+        timeout: 5000,
+        encoding: 'utf-8'
+      });
+      const parsed = JSON.parse(out.trim());
+      if (parsed?.cpu?.NumberOfCores) cpuCores = Number(parsed.cpu.NumberOfCores) || cpuCores;
+      if (Array.isArray(parsed?.ramSpeeds) && parsed.ramSpeeds.length > 0) {
+        ramSpeedMHz = Math.max(...parsed.ramSpeeds.map(s => Number(s) || 0));
+      }
+      if (Array.isArray(parsed?.gpus)) {
+        gpuDetails = parsed.gpus.map(g => ({
+          name: String(g?.Name || '').trim(),
+          vramGB: g?.AdapterRAM ? Math.round((Number(g.AdapterRAM) / (1024 ** 3)) * 10) / 10 : 0
+        })).filter(g => g.name);
+      }
+    } catch (e) {
+      console.warn('[HW Probe] Fallback detecção:', e.message);
+    }
+  }
+
+  const gpuNames = gpuDetails.map(g => g.name);
+  const signature = `${cpuModel}|${cpuCores}|${cpuThreads}|${ramGB}|${ramSpeedMHz}|${gpuNames.join(',')}`;
+  return { cpuModel, cpuCores, cpuThreads, ramGB, ramSpeedMHz, gpuDetails, gpuNames, signature };
+}
+
+function computeOptimalTuning(hw) {
+  const optimalOnnxThreads = hw.cpuCores >= 8
+    ? Math.max(4, Math.min(hw.cpuCores, Math.round(hw.cpuThreads * 0.43)))
+    : Math.max(2, Math.min(hw.cpuThreads, hw.cpuCores));
+  const ffmpegThreads = Math.max(2, Math.min(hw.cpuThreads, hw.cpuCores + 2));
+  const ramTier = hw.ramGB >= 16 ? 'high' : hw.ramGB >= 8 ? 'medium' : 'low';
+  const maxVram = Math.max(0, ...(hw.gpuDetails || []).map(g => g.vramGB || 0));
+  const nvencPreset = maxVram >= 6 ? 'p4' : 'p2';
+  return { optimalOnnxThreads, ffmpegThreads, ramTier, nvencPreset };
+}
+
+// Dynamic Hardware & GPU Detection + Persistent Monthly Profile
+export async function loadOrCalibrateHardwareProfile(dataDir = null, force = false) {
+  const profilePath = dataDir ? path.join(dataDir, 'hardware_profile.json') : null;
+
+  if (!force && profilePath && fs.existsSync(profilePath)) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(profilePath, 'utf-8').replace(/^\uFEFF/, ''));
+      if (saved && saved.encoder && saved.calibratedAt) {
+        cachedHwInfo = saved;
+        const ageMs = Date.now() - new Date(saved.calibratedAt).getTime();
+        const lastCheckMs = saved.lastCheckedAt ? Date.now() - new Date(saved.lastCheckedAt).getTime() : ageMs;
+        if (lastCheckMs >= THIRTY_DAYS_MS) {
+          setTimeout(async () => {
+            try {
+              const quick = await probeSystemHardwareQuick();
+              if (quick.signature !== saved.signature) {
+                console.log('[HW Profile] Mudança de hardware detectada na checagem mensal. Recalibrando...');
+                await loadOrCalibrateHardwareProfile(dataDir, true);
+              } else {
+                const refreshed = { ...saved, lastCheckedAt: new Date().toISOString() };
+                cachedHwInfo = refreshed;
+                fs.writeFileSync(profilePath, JSON.stringify(refreshed, null, 2), 'utf-8');
+                console.log('[HW Profile] Checagem mensal OK — hardware inalterado.');
+              }
+            } catch {}
+          }, 4000);
+        }
+        return cachedHwInfo;
+      }
+    } catch {}
+  }
 
   const ffmpegBin = getFFmpegPath();
-
-  let gpuNames = [];
-  try {
-    const { execSync } = await import('child_process');
-    const stdout = execSync('powershell.exe -NoProfile -Command "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name"', {
-      timeout: 4000,
-      encoding: 'utf-8'
-    });
-    gpuNames = stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-  } catch (e) {
-    console.warn('[HW Probe] Fallback detecção:', e.message);
-  }
+  const quick = await probeSystemHardwareQuick();
 
   const testEncoder = (encName) => {
     return new Promise((resolve) => {
@@ -84,21 +159,18 @@ export async function detectHardwareCapabilities() {
   let encoderType = 'cpu';
   let encoderLabel = 'CPU Multi-Core';
 
-  // 1. Test NVIDIA NVENC (RTX 4070, 3050, GTX 1660/1060, etc.)
   const hasNvenc = await testEncoder('h264_nvenc');
   if (hasNvenc) {
     bestEncoder = 'h264_nvenc';
     encoderType = 'nvenc';
     encoderLabel = 'NVIDIA NVENC';
   } else {
-    // 2. Test Intel QuickSync (Intel Core i3/i5/i7/i9 Iris Xe & UHD)
     const hasQsv = await testEncoder('h264_qsv');
     if (hasQsv) {
       bestEncoder = 'h264_qsv';
       encoderType = 'qsv';
       encoderLabel = 'Intel QuickSync';
     } else {
-      // 3. Test AMD AMF (Radeon RX / Vega / Ryzen APU)
       const hasAmf = await testEncoder('h264_amf');
       if (hasAmf) {
         bestEncoder = 'h264_amf';
@@ -108,29 +180,52 @@ export async function detectHardwareCapabilities() {
     }
   }
 
-  // Determine user-friendly GPU name
   let displayGpu = '';
   if (encoderType === 'nvenc') {
-    displayGpu = gpuNames.find(n => /nvidia|geforce|rtx|gtx/i.test(n)) || 'NVIDIA GeForce GPU';
+    displayGpu = quick.gpuNames.find(n => /nvidia|geforce|rtx|gtx/i.test(n)) || 'NVIDIA GeForce GPU';
   } else if (encoderType === 'qsv') {
-    displayGpu = gpuNames.find(n => /intel|iris|uhd/i.test(n)) || 'Intel HD/Iris Graphics';
+    displayGpu = quick.gpuNames.find(n => /intel|iris|uhd/i.test(n)) || 'Intel HD/Iris Graphics';
   } else if (encoderType === 'amf') {
-    displayGpu = gpuNames.find(n => /amd|radeon/i.test(n)) || 'AMD Radeon GPU';
+    displayGpu = quick.gpuNames.find(n => /amd|radeon/i.test(n)) || 'AMD Radeon GPU';
   } else {
-    displayGpu = gpuNames[0] || 'Processador Universal (CPU)';
+    displayGpu = quick.gpuNames[0] || 'Processador Universal (CPU)';
   }
+
+  const tuning = computeOptimalTuning(quick);
+  const nowIso = new Date().toISOString();
 
   cachedHwInfo = {
     gpuName: displayGpu,
-    allGpus: gpuNames,
+    allGpus: quick.gpuNames,
+    gpuDetails: quick.gpuDetails,
     encoder: bestEncoder,
     encoderType,
     encoderLabel,
-    isHardwareAccelerated: encoderType !== 'cpu'
+    isHardwareAccelerated: encoderType !== 'cpu',
+    cpuModel: quick.cpuModel,
+    cpuCores: quick.cpuCores,
+    cpuThreads: quick.cpuThreads,
+    ramGB: quick.ramGB,
+    ramSpeedMHz: quick.ramSpeedMHz,
+    ...tuning,
+    signature: quick.signature,
+    calibratedAt: nowIso,
+    lastCheckedAt: nowIso
   };
 
-  console.log(`[Hardware Auto-Detect] ✅ GPU: "${displayGpu}" | Codificador: ${bestEncoder} (${encoderLabel})`);
+  if (profilePath) {
+    try {
+      fs.writeFileSync(profilePath, JSON.stringify(cachedHwInfo, null, 2), 'utf-8');
+      console.log(`[HW Profile] Perfil calibrado e salvo: ${displayGpu} | ${quick.cpuCores}C/${quick.cpuThreads}T | ${quick.ramGB}GB @ ${quick.ramSpeedMHz || '?'}MHz | ONNX=${tuning.optimalOnnxThreads}T`);
+    } catch {}
+  }
+
   return cachedHwInfo;
+}
+
+export async function detectHardwareCapabilities() {
+  if (cachedHwInfo) return cachedHwInfo;
+  return loadOrCalibrateHardwareProfile(null, false);
 }
 
 export function probeMedia(filePath) {
@@ -2316,6 +2411,9 @@ export function executeRender({
 
     const tempFilterFile = path.join(path.dirname(outputVideo), `filter_${Date.now()}.txt`);
     fs.writeFileSync(tempFilterFile, filterParts.join(';'), 'utf-8');
+    if (hw.ffmpegThreads) {
+      args.push('-filter_complex_threads', String(hw.ffmpegThreads));
+    }
     args.push('-/filter_complex', tempFilterFile);
     const hasAnyAudioOut = hasOriginalAudio || audioInputIdx !== -1 || audioClipLabels.length > 0;
 
@@ -2838,8 +2936,10 @@ function ensureLamaWorker(lamaPaths) {
       try { lamaWorkerProc.kill(); } catch {}
     }
     lamaWorkerReady = false;
+    const onnxThreads = String(cachedHwInfo?.optimalOnnxThreads || Math.max(2, Math.min(12, Math.floor((os.cpus()?.length || 8) * 0.45))));
     const proc = spawn(lamaPaths.py, [lamaPaths.script, 'worker', lamaPaths.model], {
-      cwd: path.dirname(lamaPaths.script)
+      cwd: path.dirname(lamaPaths.script),
+      env: { ...process.env, STUDIOCUT_ONNX_THREADS: onnxThreads }
     });
     lamaWorkerProc = proc;
 
@@ -3033,10 +3133,14 @@ export async function eraseObjectFromVideo(inputPath, outputPath, regions, onPro
         ffInArgs.push('-i', inputPath, '-vf', `scale=${width}:${height}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1');
         const ffIn = spawn(getFFmpegPath(), ffInArgs);
 
+        const onnxThreads = String(hw?.optimalOnnxThreads || Math.max(2, Math.min(12, Math.floor((os.cpus()?.length || 8) * 0.45))));
         const pyProc = spawn(lamaPaths.py, [
           lamaPaths.script, 'stream', lamaPaths.model,
           String(width), String(height), String(fps.toFixed(4)), regJsonPath
-        ], { cwd: path.dirname(lamaPaths.script) });
+        ], {
+          cwd: path.dirname(lamaPaths.script),
+          env: { ...process.env, STUDIOCUT_ONNX_THREADS: onnxThreads }
+        });
 
         const ffOutArgs = [
           '-y',
