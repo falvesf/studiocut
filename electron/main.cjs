@@ -1,9 +1,15 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, shell, powerSaveBlocker } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
+// Prevent Chromium from throttling or suspending rendering/SSE streams when window loses focus
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+
 let mainWindow = null;
 let httpServer = null;
+let powerSaveId = null;
 
 async function createWindow() {
   process.env.STUDIOCUT_EMBEDDED = '1';
@@ -32,7 +38,8 @@ async function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       nodeIntegration: false,
-      contextIsolation: true
+      contextIsolation: true,
+      backgroundThrottling: false
     }
   });
 
@@ -49,9 +56,16 @@ async function createWindow() {
   });
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  try { powerSaveId = powerSaveBlocker.start('prevent-app-suspension'); } catch {}
+  createWindow();
+});
 
 app.on('window-all-closed', () => {
+  if (powerSaveId !== null) {
+    try { powerSaveBlocker.stop(powerSaveId); } catch {}
+    powerSaveId = null;
+  }
   if (httpServer) {
     try { httpServer.close(); } catch {}
     httpServer = null;

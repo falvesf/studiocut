@@ -1015,13 +1015,25 @@ app.post('/api/render', async (req, res) => {
     return res.status(400).json({ error: 'Arquivo de entrada inexistente' });
   }
 
-  // Setup Server-Sent Events (SSE)
+  // Setup Server-Sent Events (SSE) with no timeout & keepalive heartbeat
+  req.setTimeout(0);
+  res.setTimeout(0);
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  const keepaliveTimer = setInterval(() => {
+    if (!res.writableEnded) {
+      try { res.write(': keepalive\n\n'); } catch {}
+    }
+  }, 4000);
+  res.on('close', () => clearInterval(keepaliveTimer));
 
   const sendEvent = (event, data) => {
-    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    if (!res.writableEnded) {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    }
   };
 
   sendEvent('status', { message: 'Iniciando renderização...' });
@@ -1046,10 +1058,12 @@ app.post('/api/render', async (req, res) => {
       url: `/output/${outFilename}`,
       outputPath: result.outputPath
     });
+    clearInterval(keepaliveTimer);
     res.end();
   } catch (err) {
     console.error('Erro na renderização:', err);
     sendEvent('error', { error: err.message });
+    clearInterval(keepaliveTimer);
     res.end();
   }
 });
@@ -2057,6 +2071,8 @@ app.use((req, res, next) => {
 export function startServer(listenPort = process.env.PORT ? Number(process.env.PORT) : PORT) {
   return new Promise((resolve, reject) => {
     const srv = app.listen(listenPort, () => {
+      srv.requestTimeout = 0;
+      srv.timeout = 0;
       const addr = srv.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort;
       activePort = actualPort;
