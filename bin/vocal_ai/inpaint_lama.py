@@ -89,7 +89,7 @@ def create_session(model_path):
     opts = ort.SessionOptions()
     opts.log_severity_level = 3
     cpu_cnt = os.cpu_count() or 4
-    opts.intra_op_num_threads = max(1, min(8, cpu_cnt))
+    opts.intra_op_num_threads = max(1, min(12, cpu_cnt))
     return ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
 
 
@@ -189,8 +189,8 @@ def run_stream(model_path, width, height, fps, regions):
                 cur_crop = arr[y0:y1, x0:x1].mean(axis=2)
                 if cur_crop.shape == prev_crop_gray.shape:
                     mad = float(np.mean(np.abs(cur_crop - prev_crop_gray)))
-                    # Reuse previous patch when static (<3.0) or every odd frame on gentle motion (<12.0) for 2x-10x speedup
-                    if mad < 3.0 or (mad < 12.0 and (frame_idx % 2 == 1)):
+                    # Reuse previous patch when static (<5.0) or up to every 5th frame on normal motion (<20.0) for 5x-10x speedup
+                    if mad < 5.0 or (mad < 20.0 and (frame_idx % 5 != 0)):
                         out_arr = arr.copy()
                         out_arr[y0:y1, x0:x1] = prev_out_patch
                         reused = True
