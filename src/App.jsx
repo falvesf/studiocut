@@ -20,6 +20,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { uploadMediaWithProgress } from './utils/uploadHelper.js';
+import { renderElementToDataUrl } from './utils/elementRenderer.js';
 
 import Header from './components/Header.jsx';
 import Player from './components/Player.jsx';
@@ -351,6 +352,7 @@ export default function App() {
     audioFadeOut: overrides.audioFadeOut !== undefined ? overrides.audioFadeOut : audioFadeOut,
     audioVolume: overrides.audioVolume !== undefined ? overrides.audioVolume : audioVolume,
     audioLoop: overrides.audioLoop !== undefined ? overrides.audioLoop : audioLoop,
+    autoDucking: overrides.autoDucking !== undefined ? overrides.autoDucking : autoDucking,
     enhancement: overrides.enhancement !== undefined ? overrides.enhancement : enhancement,
     verticalAspect: overrides.verticalAspect !== undefined ? overrides.verticalAspect : verticalAspect,
     transitions: overrides.transitions !== undefined ? overrides.transitions : transitions,
@@ -377,6 +379,7 @@ export default function App() {
     audioFadeOut: stateObj.audioFadeOut,
     audioVolume: stateObj.audioVolume,
     audioLoop: stateObj.audioLoop,
+    autoDucking: stateObj.autoDucking,
     enhancement: stateObj.enhancement,
     verticalAspect: stateObj.verticalAspect,
     transitions: stateObj.transitions,
@@ -458,6 +461,7 @@ export default function App() {
     setAudioFadeOut(Number(targetState.audioFadeOut) || 0);
     setAudioVolume(targetState.audioVolume !== undefined ? Number(targetState.audioVolume) : 1.0);
     setAudioLoop(Boolean(targetState.audioLoop));
+    setAutoDucking(Number(targetState.autoDucking) || 0);
     setEnhancement(targetState.enhancement || 'none');
     setVerticalAspect(Boolean(targetState.verticalAspect));
     setTransitions(JSON.parse(JSON.stringify(targetState.transitions || { fadeIn: 0, fadeOut: 0 })));
@@ -548,6 +552,7 @@ export default function App() {
     audioFadeOut,
     audioVolume,
     audioLoop,
+    autoDucking,
     enhancement,
     verticalAspect,
     transitions,
@@ -582,13 +587,14 @@ export default function App() {
     selectedAudioClipId,
     audioVolume,
     audioLoop,
+    autoDucking,
     enhancement,
     verticalAspect,
     transitions,
     subtitles,
     subtitleStyle,
     silences,
-    uiPrefs: { timelineHeight, zoomLevel, activeTab }
+    uiPrefs: { timelineHeight, sidebarWidth, zoomLevel, activeTab }
   });
 
   const applyProjectSnapshot = (data) => {
@@ -693,6 +699,7 @@ export default function App() {
     const nextSelectedAudioId = data.selectedAudioClipId || normalizedAudioClips[0]?.id || null;
     const nextAudioVolume = data.audioVolume !== undefined ? Number(data.audioVolume) : 1.0;
     const nextAudioLoop = Boolean(data.audioLoop);
+    const nextAutoDucking = Number(data.autoDucking) || 0;
     const nextEnhancement = data.enhancement || 'none';
     const nextVerticalAspect = Boolean(data.verticalAspect);
     const nextTransitions = data.transitions || { fadeIn: 0, fadeOut: 0 };
@@ -706,6 +713,7 @@ export default function App() {
     setSelectedAudioClipId(nextSelectedAudioId);
     setAudioVolume(nextAudioVolume);
     setAudioLoop(nextAudioLoop);
+    setAutoDucking(nextAutoDucking);
     setEnhancement(nextEnhancement);
     setVerticalAspect(nextVerticalAspect);
     setTransitions(nextTransitions);
@@ -714,13 +722,28 @@ export default function App() {
     setSilences(nextSilences);
     if (data.uiPrefs && typeof data.uiPrefs === 'object') {
       if (data.uiPrefs.timelineHeight) setTimelineHeight(Number(data.uiPrefs.timelineHeight));
+      if (data.uiPrefs.sidebarWidth) setSidebarWidth(Number(data.uiPrefs.sidebarWidth));
       if (data.uiPrefs.zoomLevel) setZoomLevel(Number(data.uiPrefs.zoomLevel));
       if (data.uiPrefs.activeTab) setActiveTab(data.uiPrefs.activeTab);
     }
 
     resetHistory({
       tracks: Array.isArray(data.tracks) && data.tracks.length > 0 ? data.tracks : [{ id: 'track_1', name: 'Faixa 1', visible: true, muted: false, locked: false }],
-      clips: Array.isArray(data.clips) ? data.clips : [],
+      clips: (Array.isArray(data.clips) ? data.clips : []).map((c) => {
+        if (c && c.shapeConfig && !c.videoUrl) {
+          try {
+            return {
+              ...c,
+              videoUrl: renderElementToDataUrl({
+                ...c.shapeConfig,
+                fillColor2: c.shapeConfig.solidColor ? c.shapeConfig.fillColor : c.shapeConfig.fillColor2,
+                opacity: (c.shapeConfig.opacity ?? 100) / 100
+              })
+            };
+          } catch {}
+        }
+        return c;
+      }),
       selectedClipId: data.selectedClipId || (Array.isArray(data.clips) && data.clips[0]?.id) || null,
       audioTracks: loadedAudioTracks,
       audioClips: normalizedAudioClips,
@@ -735,6 +758,7 @@ export default function App() {
       audioFadeOut: Number(data.audioFadeOut) || 0,
       audioVolume: nextAudioVolume,
       audioLoop: nextAudioLoop,
+      autoDucking: nextAutoDucking,
       enhancement: nextEnhancement,
       verticalAspect: nextVerticalAspect,
       transitions: nextTransitions,
@@ -907,6 +931,18 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        // Also persist to the named project file when editing an already-saved project
+        if (projectId && projectName && projectName !== 'Sem título') {
+          await fetch('/api/projects', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: projectId,
+              name: projectName,
+              data: snapshot
+            })
+          });
+        }
         setSaveStatus('saved');
       } catch (e) {
         setSaveStatus('idle');
@@ -957,6 +993,7 @@ export default function App() {
     selectedAudioClipId,
     audioVolume,
     audioLoop,
+    autoDucking,
     enhancement,
     verticalAspect,
     transitions,

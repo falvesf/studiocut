@@ -1469,9 +1469,12 @@ function dehydrateProjectData(val) {
     const normUp = UPLOADS_DIR.replace(/\\/g, '/');
     const normEl = ELEMENTS_DIR.replace(/\\/g, '/');
     const normOut = OUTPUT_DIR.replace(/\\/g, '/');
-    if (norm.startsWith(normUp + '/')) return `studiocut://uploads/${norm.slice(normUp.length + 1)}`;
-    if (norm.startsWith(normEl + '/')) return `studiocut://elements/${norm.slice(normEl.length + 1)}`;
-    if (norm.startsWith(normOut + '/')) return `studiocut://output/${norm.slice(normOut.length + 1)}`;
+    const isWin = process.platform === 'win32';
+    const startsWithDir = (str, dir) =>
+      isWin ? str.toLowerCase().startsWith(dir.toLowerCase() + '/') : str.startsWith(dir + '/');
+    if (startsWithDir(norm, normUp)) return `studiocut://uploads/${norm.slice(normUp.length + 1)}`;
+    if (startsWithDir(norm, normEl)) return `studiocut://elements/${norm.slice(normEl.length + 1)}`;
+    if (startsWithDir(norm, normOut)) return `studiocut://output/${norm.slice(normOut.length + 1)}`;
   }
   return val;
 }
@@ -1483,6 +1486,40 @@ function rehydrateProjectData(val) {
     for (const [k, v] of Object.entries(val)) {
       out[k] = rehydrateProjectData(v);
     }
+    const isWin = process.platform === 'win32';
+    const startsWithDir = (str, dir) =>
+      isWin ? str.toLowerCase().startsWith(dir.toLowerCase() + '/') : str.startsWith(dir + '/');
+    const syncPair = (pathKey, urlKey) => {
+      const pVal = typeof out[pathKey] === 'string' ? out[pathKey] : '';
+      const uVal = typeof out[urlKey] === 'string' ? out[urlKey] : '';
+      if (pVal) {
+        const normP = pVal.replace(/\\/g, '/');
+        const normUp = UPLOADS_DIR.replace(/\\/g, '/');
+        const normEl = ELEMENTS_DIR.replace(/\\/g, '/');
+        if (startsWithDir(normP, normUp) && (!uVal || uVal.startsWith('blob:') || /^https?:\/\//i.test(uVal))) {
+          const rel = normP.slice(normUp.length + 1).split('/').map(encodeURIComponent).join('/');
+          out[urlKey] = `/media/${rel}`;
+        } else if (startsWithDir(normP, normEl) && (!uVal || uVal.startsWith('blob:') || /^https?:\/\//i.test(uVal))) {
+          const rel = normP.slice(normEl.length + 1).split('/').map(encodeURIComponent).join('/');
+          out[urlKey] = `/elements/${rel}`;
+        }
+      }
+      if (uVal && (!pVal || !fs.existsSync(pVal))) {
+        const cleanU = uVal.split('?')[0];
+        if (cleanU.startsWith('/media/')) {
+          const fname = decodeURIComponent(cleanU.slice('/media/'.length));
+          const candidate = path.join(UPLOADS_DIR, fname);
+          if (fs.existsSync(candidate)) out[pathKey] = candidate;
+        } else if (cleanU.startsWith('/elements/')) {
+          const fname = decodeURIComponent(cleanU.slice('/elements/'.length));
+          const candidate = path.join(ELEMENTS_DIR, fname);
+          if (fs.existsSync(candidate)) out[pathKey] = candidate;
+        }
+      }
+    };
+    syncPair('videoPath', 'videoUrl');
+    syncPair('originalVideoPath', 'originalVideoUrl');
+    syncPair('path', 'url');
     return out;
   }
   if (typeof val === 'string') {

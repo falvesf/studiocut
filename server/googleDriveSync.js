@@ -500,9 +500,9 @@ export class GoogleDriveManager {
 
       const rootFolderId = await this.findOrCreateFolder(token, 'StudioCut');
       const folderMap = [
-        { key: 'projects', dir: localDirs.projectsDir, extFilter: '.json' },
-        { key: 'uploads', dir: localDirs.uploadsDir, extFilter: null },
         { key: 'elements', dir: localDirs.elementsDir, extFilter: null },
+        { key: 'uploads', dir: localDirs.uploadsDir, extFilter: null },
+        { key: 'projects', dir: localDirs.projectsDir, extFilter: '.json' },
       ];
 
       let uploadedCount = 0;
