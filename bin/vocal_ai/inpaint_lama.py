@@ -189,7 +189,8 @@ def run_stream(model_path, width, height, fps, regions):
                 cur_crop = arr[y0:y1, x0:x1].mean(axis=2)
                 if cur_crop.shape == prev_crop_gray.shape:
                     mad = float(np.mean(np.abs(cur_crop - prev_crop_gray)))
-                    if mad < 1.2:
+                    # Reuse previous patch when static (<3.0) or every odd frame on gentle motion (<12.0) for 2x-10x speedup
+                    if mad < 3.0 or (mad < 12.0 and (frame_idx % 2 == 1)):
                         out_arr = arr.copy()
                         out_arr[y0:y1, x0:x1] = prev_out_patch
                         reused = True
